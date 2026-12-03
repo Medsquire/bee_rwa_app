@@ -856,23 +856,44 @@ export const RwaProvider = ({ children }) => {
     const u = (username || '').trim().toLowerCase();
     const p = (password || '').trim();
 
-    if ((u === 'sujana' || u === 'p') && p === 'rwa123') {
+    if ((u === 'sujana' || u === 'anita' || u === 'p' || u === 'president') && p === 'rwa123') {
       setCurrentRoleKey('president');
       setIsAuthenticated(true);
       showToast('Welcome back, President Sujana!', 'success');
       return { success: true, role: 'president', name: 'Sujana' };
     }
 
-    if ((u === 'kavaya' || u === 'vp') && p === 'rwa123') {
+    if ((u === 'kavaya' || u === 'rohit' || u === 'vp' || u === 'vice_president') && p === 'rwa123') {
       setCurrentRoleKey('vice_president');
       setIsAuthenticated(true);
       showToast('Welcome back, Vice President Kavaya!', 'success');
       return { success: true, role: 'vice_president', name: 'Kavaya' };
     }
 
+    if ((u === 'sneha' || u === 'exec' || u === 'executive') && p === 'rwa123') {
+      setCurrentRoleKey('executive');
+      setIsAuthenticated(true);
+      showToast('Welcome back, Executive Sneha Patel!', 'success');
+      return { success: true, role: 'executive', name: 'Sneha Patel' };
+    }
+
+    if ((u === 'vikram' || u === 'sec' || u === 'secretary') && p === 'rwa123') {
+      setCurrentRoleKey('secretary');
+      setIsAuthenticated(true);
+      showToast('Welcome back, Secretary Vikram Singh!', 'success');
+      return { success: true, role: 'secretary', name: 'Vikram Singh' };
+    }
+
+    if ((u === 'divya' || u === 'tres' || u === 'treasurer') && p === 'rwa123') {
+      setCurrentRoleKey('treasurer');
+      setIsAuthenticated(true);
+      showToast('Welcome back, Treasurer Divya Reddy!', 'success');
+      return { success: true, role: 'treasurer', name: 'Divya Reddy' };
+    }
+
     return {
       success: false,
-      error: 'Invalid credentials. Please enter username (sujana or kavaya) and password (rwa123).'
+      error: 'Invalid credentials. Use sujana, kavaya, sneha, vikram, or divya with password rwa123.'
     };
   };
 

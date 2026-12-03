@@ -74,6 +74,54 @@ export const INITIAL_ROLES = {
     term: '2025 - 2027',
     permissions: ['assign_complaints', 'update_complaints', 'manage_facilities', 'facility_closures', 'publish_announcements', 'view_residents']
   },
+  executive: {
+    id: 'user-exec',
+    roleKey: 'executive',
+    roleTitle: 'Executive (RWA Committee)',
+    name: 'Sneha Patel',
+    username: 'sneha',
+    email: 'sneha.patel@beeproperty.org',
+    phone: '+91 98765 43212',
+    apartment: 'Golden Apartment',
+    tower: 'Golden Tower 1',
+    flatNumber: 'GT1-201',
+    residentType: 'Flat Owner',
+    avatar: 'SP',
+    term: '2025 - 2027',
+    permissions: ['assign_complaints', 'update_complaints', 'manage_facilities', 'publish_announcements', 'view_residents']
+  },
+  secretary: {
+    id: 'user-sec',
+    roleKey: 'secretary',
+    roleTitle: 'Secretary (RWA Committee)',
+    name: 'Vikram Singh',
+    username: 'vikram',
+    email: 'vikram.singh@beeproperty.org',
+    phone: '+91 98765 43213',
+    apartment: 'Golden Apartment',
+    tower: 'Golden Tower 2',
+    flatNumber: 'GT2-305',
+    residentType: 'Flat Owner',
+    avatar: 'VS',
+    term: '2025 - 2027',
+    permissions: ['approve_registrations', 'manage_complaints', 'publish_announcements', 'view_residents']
+  },
+  treasurer: {
+    id: 'user-tres',
+    roleKey: 'treasurer',
+    roleTitle: 'Treasurer (RWA Finance)',
+    name: 'Divya Reddy',
+    username: 'divya',
+    email: 'divya.reddy@beeproperty.org',
+    phone: '+91 98765 43214',
+    apartment: 'Golden Apartment',
+    tower: 'Golden Tower 3',
+    flatNumber: 'GT3-402',
+    residentType: 'Flat Owner',
+    avatar: 'DR',
+    term: '2025 - 2027',
+    permissions: ['financial_reports', 'view_residents', 'publish_announcements']
+  },
 };
 
 

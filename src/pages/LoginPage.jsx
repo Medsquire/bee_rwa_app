@@ -154,7 +154,7 @@ export const LoginPage = () => {
               <input
                 type="text"
                 className="form-control"
-                placeholder="sujana or kavaya"
+                placeholder="sujana, kavaya, sneha, vikram, or divya"
                 value={username}
                 onChange={e => { setUsername(e.target.value); setError(''); }}
                 style={{
@@ -274,6 +274,57 @@ export const LoginPage = () => {
               </>
             )}
           </button>
+
+          {/* Quick Login Pills for all RWA Users */}
+          <div style={{
+            marginTop: '6px',
+            paddingTop: '12px',
+            borderTop: '1px solid rgba(255, 255, 255, 0.1)'
+          }}>
+            <div style={{
+              fontSize: '0.6875rem',
+              fontWeight: 600,
+              color: 'rgba(255, 255, 255, 0.55)',
+              textTransform: 'uppercase',
+              letterSpacing: '0.06em',
+              marginBottom: '8px',
+              textAlign: 'center'
+            }}>
+              Quick Fill RWA Logins (Pass: rwa123)
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'center' }}>
+              {[
+                { label: 'President', user: 'sujana' },
+                { label: 'Vice President', user: 'kavaya' },
+                { label: 'Executive', user: 'sneha' },
+                { label: 'Secretary', user: 'vikram' },
+                { label: 'Treasurer', user: 'divya' }
+              ].map(item => (
+                <button
+                  key={item.user}
+                  type="button"
+                  onClick={() => {
+                    setUsername(item.user);
+                    setPassword('rwa123');
+                    setError('');
+                  }}
+                  style={{
+                    padding: '4px 9px',
+                    borderRadius: '9999px',
+                    border: '1px solid rgba(255, 255, 255, 0.16)',
+                    backgroundColor: username === item.user ? 'rgba(37, 99, 235, 0.4)' : 'rgba(255, 255, 255, 0.06)',
+                    color: '#E2E8F0',
+                    fontSize: '0.6875rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  {item.label} ({item.user})
+                </button>
+              ))}
+            </div>
+          </div>
         </form>
       </div>
 
