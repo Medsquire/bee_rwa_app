@@ -84,17 +84,41 @@ export const Header = () => {
       position: 'sticky',
       top: 0,
       zIndex: 40,
-      backgroundColor: '#0B1B3D',
-      borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+      background: 'linear-gradient(90deg, rgba(14, 28, 62, 0.90) 0%, rgba(10, 22, 50, 0.94) 55%, rgba(15, 32, 72, 0.90) 100%)',
+      backdropFilter: 'blur(24px) saturate(180%)',
+      WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+      borderBottom: '1px solid rgba(255, 255, 255, 0.14)',
+      boxShadow: 'inset 0 -1px 0 rgba(255, 255, 255, 0.06), 0 8px 30px rgba(2, 6, 23, 0.24)',
       padding: '14px 28px',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: '16px',
-      color: '#FFFFFF'
+      color: '#FFFFFF',
+      overflow: 'visible'
     }}>
-      {/* Left: Page Title only (Logo removed as requested) */}
-      <div>
+      {/* Ambient Liquid Glow */}
+      <div style={{
+        position: 'absolute',
+        top: '-40px',
+        right: '120px',
+        width: '220px',
+        height: '100px',
+        borderRadius: '50%',
+        background: 'radial-gradient(circle, rgba(59, 130, 246, 0.22) 0%, rgba(59, 130, 246, 0) 70%)',
+        filter: 'blur(20px)',
+        pointerEvents: 'none'
+      }} />
+
+      {/* Left: Page Title */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', position: 'relative' }}>
+        <span style={{
+          width: '8px',
+          height: '8px',
+          borderRadius: '50%',
+          background: 'linear-gradient(135deg, #60A5FA, #22D3EE)',
+          boxShadow: '0 0 10px rgba(56, 189, 248, 0.75)'
+        }} />
         <h2 style={{
           color: '#FFFFFF',
           fontSize: '1.25rem',
@@ -114,20 +138,29 @@ export const Header = () => {
           onClick={toggleTheme}
           title={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
           style={{
-            width: '36px',
-            height: '36px',
+            width: '38px',
+            height: '38px',
             borderRadius: '50%',
-            backgroundColor: 'rgba(255, 255, 255, 0.08)',
-            border: '1px solid rgba(255, 255, 255, 0.12)',
+            background: 'rgba(255, 255, 255, 0.08)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.18)',
+            boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.22)',
             color: '#FDE047',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             cursor: 'pointer',
-            transition: 'all 0.15s ease'
+            transition: 'all 0.22s cubic-bezier(0.22, 1, 0.36, 1)'
           }}
-          onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.14)'}
-          onMouseLeave={e => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)'}
+          onMouseEnter={e => {
+            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.16)';
+            e.currentTarget.style.transform = 'scale(1.06)';
+          }}
+          onMouseLeave={e => {
+            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
+            e.currentTarget.style.transform = 'scale(1)';
+          }}
         >
           {theme === 'light' ? <Moon size={16} strokeWidth={1.5} color="#93C5FD" /> : <Sun size={16} strokeWidth={1.5} color="#FDE047" />}
         </button>
@@ -138,24 +171,31 @@ export const Header = () => {
             onClick={() => setIsNotifOpen(prev => !prev)}
             title="Notifications"
             style={{
-              width: '36px',
-              height: '36px',
+              width: '38px',
+              height: '38px',
               borderRadius: '50%',
-              backgroundColor: isNotifOpen ? 'rgba(59, 130, 246, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-              border: isNotifOpen ? '1px solid #3B82F6' : '1px solid rgba(255, 255, 255, 0.12)',
+              background: isNotifOpen
+                ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.45), rgba(37, 99, 235, 0.35))'
+                : 'rgba(255, 255, 255, 0.08)',
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+              border: isNotifOpen ? '1px solid rgba(96, 165, 250, 0.6)' : '1px solid rgba(255, 255, 255, 0.18)',
+              boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.22)',
               color: '#FFFFFF',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
               position: 'relative',
-              transition: 'all 0.15s ease'
+              transition: 'all 0.22s cubic-bezier(0.22, 1, 0.36, 1)'
             }}
             onMouseEnter={e => {
-              if (!isNotifOpen) e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.14)';
+              if (!isNotifOpen) e.currentTarget.style.background = 'rgba(255, 255, 255, 0.16)';
+              e.currentTarget.style.transform = 'scale(1.06)';
             }}
             onMouseLeave={e => {
-              if (!isNotifOpen) e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)';
+              if (!isNotifOpen) e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
+              e.currentTarget.style.transform = 'scale(1)';
             }}
           >
             <Bell size={16} strokeWidth={1.5} color="#E2E8F0" />
@@ -384,15 +424,24 @@ export const Header = () => {
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            padding: '4px 10px 4px 5px',
+            padding: '4px 12px 4px 5px',
             borderRadius: '9999px',
-            backgroundColor: 'rgba(255, 255, 255, 0.07)',
-            border: '1px solid rgba(255, 255, 255, 0.14)',
+            background: 'rgba(255, 255, 255, 0.09)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            border: '1px solid rgba(255, 255, 255, 0.20)',
+            boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.24), 0 4px 14px rgba(0, 0, 0, 0.18)',
             cursor: 'pointer',
-            transition: 'all 0.15s ease'
+            transition: 'all 0.22s cubic-bezier(0.22, 1, 0.36, 1)'
           }}
-          onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.11)'}
-          onMouseLeave={e => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.07)'}
+          onMouseEnter={e => {
+            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.15)';
+            e.currentTarget.style.transform = 'translateY(-1px)';
+          }}
+          onMouseLeave={e => {
+            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.09)';
+            e.currentTarget.style.transform = 'translateY(0)';
+          }}
           title="User Profile"
         >
           <div style={{

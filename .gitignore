@@ -6,11 +6,17 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
-
+UI_TESTING
+UI_TESTING_REPORT
+UI_UX_AUDIT/
+*.md.md
 node_modules
 dist
 dist-ssr
 *.local
+UI_TESTING_REPORT
+UI_UX_AUDIT/
+*.md
 
 # Editor directories and files
 .vscode/*

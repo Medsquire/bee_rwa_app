@@ -63,17 +63,44 @@ export const Sidebar = () => {
   return (
     <aside style={{
       width: '260px',
-      backgroundColor: '#0B1B3D',
+      background: 'linear-gradient(165deg, rgba(14, 28, 62, 0.90) 0%, rgba(8, 17, 40, 0.96) 100%)',
+      backdropFilter: 'blur(24px) saturate(180%)',
+      WebkitBackdropFilter: 'blur(24px) saturate(180%)',
       color: '#CBD5E1',
       display: 'flex',
       flexDirection: 'column',
       flexShrink: 0,
-      borderRight: '1px solid rgba(255, 255, 255, 0.08)',
+      borderRight: '1px solid rgba(255, 255, 255, 0.12)',
+      boxShadow: 'inset -1px 0 0 rgba(255, 255, 255, 0.06), 8px 0 32px rgba(2, 6, 23, 0.35)',
       height: '100vh',
       position: 'sticky',
       top: 0,
-      zIndex: 50
+      zIndex: 50,
+      overflow: 'hidden'
     }}>
+      {/* Ambient Liquid Glow Orbs */}
+      <div style={{
+        position: 'absolute',
+        top: '-60px',
+        left: '-40px',
+        width: '180px',
+        height: '180px',
+        borderRadius: '50%',
+        background: 'radial-gradient(circle, rgba(59, 130, 246, 0.28) 0%, rgba(59, 130, 246, 0) 70%)',
+        filter: 'blur(20px)',
+        pointerEvents: 'none'
+      }} />
+      <div style={{
+        position: 'absolute',
+        bottom: '80px',
+        right: '-50px',
+        width: '160px',
+        height: '160px',
+        borderRadius: '50%',
+        background: 'radial-gradient(circle, rgba(34, 211, 238, 0.18) 0%, rgba(34, 211, 238, 0) 70%)',
+        filter: 'blur(22px)',
+        pointerEvents: 'none'
+      }} />
       {/* Brand Header matching parallel application */}
       <div style={{
         padding: '20px 22px',
@@ -131,7 +158,7 @@ export const Sidebar = () => {
           NAVIGATION
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
           {navItems.map(item => {
             const isActive = isTabActive(item.id);
             const Icon = item.icon;
@@ -144,24 +171,41 @@ export const Sidebar = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  backgroundColor: isActive ? '#2563EB' : 'transparent',
+                  padding: '11px 14px',
+                  borderRadius: '14px',
+                  border: isActive ? '1px solid rgba(255, 255, 255, 0.28)' : '1px solid transparent',
+                  background: isActive
+                    ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.85) 0%, rgba(37, 99, 235, 0.72) 100%)'
+                    : 'transparent',
+                  backdropFilter: isActive ? 'blur(12px)' : 'none',
+                  WebkitBackdropFilter: isActive ? 'blur(12px)' : 'none',
+                  boxShadow: isActive
+                    ? 'inset 0 1px 1px rgba(255, 255, 255, 0.42), 0 8px 20px -4px rgba(37, 99, 235, 0.5)'
+                    : 'none',
                   color: isActive ? '#FFFFFF' : '#CBD5E1',
                   cursor: 'pointer',
                   textAlign: 'left',
                   fontFamily: 'var(--font-body)',
                   fontSize: '0.875rem',
                   fontWeight: isActive ? 600 : 500,
-                  transition: 'all 0.15s ease',
+                  transition: 'all 0.25s cubic-bezier(0.22, 1, 0.36, 1)',
                   width: '100%'
                 }}
                 onMouseEnter={e => {
-                  if (!isActive) e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.06)';
+                  if (!isActive) {
+                    e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
+                    e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.14)';
+                    e.currentTarget.style.boxShadow = 'inset 0 1px 0 rgba(255, 255, 255, 0.14)';
+                    e.currentTarget.style.transform = 'translateX(3px)';
+                  }
                 }}
                 onMouseLeave={e => {
-                  if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
+                  if (!isActive) {
+                    e.currentTarget.style.background = 'transparent';
+                    e.currentTarget.style.borderColor = 'transparent';
+                    e.currentTarget.style.boxShadow = 'none';
+                    e.currentTarget.style.transform = 'translateX(0)';
+                  }
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
@@ -218,10 +262,13 @@ export const Sidebar = () => {
           display: 'flex',
           alignItems: 'center',
           gap: '10px',
-          padding: '8px 10px',
-          borderRadius: '8px',
-          backgroundColor: 'rgba(255, 255, 255, 0.04)',
-          border: '1px solid rgba(255, 255, 255, 0.08)'
+          padding: '10px 12px',
+          borderRadius: '14px',
+          background: 'rgba(255, 255, 255, 0.06)',
+          backdropFilter: 'blur(16px)',
+          WebkitBackdropFilter: 'blur(16px)',
+          border: '1px solid rgba(255, 255, 255, 0.14)',
+          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.16)'
         }}>
           <div style={{
             width: '32px',
@@ -282,22 +329,25 @@ export const Sidebar = () => {
             alignItems: 'center',
             justifyContent: 'center',
             gap: '8px',
-            padding: '9px 12px',
-            borderRadius: '8px',
+            padding: '10px 12px',
+            borderRadius: '12px',
             border: '1px solid rgba(239, 68, 68, 0.35)',
-            backgroundColor: 'rgba(239, 68, 68, 0.08)',
+            background: 'rgba(239, 68, 68, 0.10)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.12)',
             color: '#F87171',
             cursor: 'pointer',
             fontSize: '0.8125rem',
             fontWeight: 600,
-            transition: 'all 0.15s ease'
+            transition: 'all 0.2s cubic-bezier(0.22, 1, 0.36, 1)'
           }}
           onMouseEnter={e => {
-            e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.18)';
+            e.currentTarget.style.background = 'rgba(239, 68, 68, 0.22)';
             e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.6)';
           }}
           onMouseLeave={e => {
-            e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.08)';
+            e.currentTarget.style.background = 'rgba(239, 68, 68, 0.10)';
             e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.35)';
           }}
         >
