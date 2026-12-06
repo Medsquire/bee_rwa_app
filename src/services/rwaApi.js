@@ -230,6 +230,20 @@ export const rwaApi = {
     return payload?.data ?? payload;
   },
 
+  async approveServiceRequest(id, body = {}) {
+    const payload = await restFetch(`/api/v1/service-requests/${encodeURIComponent(id)}/approve`, {
+      method: 'POST', body
+    });
+    return payload?.data ?? payload;
+  },
+
+  async rejectServiceRequest(id, body = {}) {
+    const payload = await restFetch(`/api/v1/service-requests/${encodeURIComponent(id)}/reject`, {
+      method: 'POST', body
+    });
+    return payload?.data ?? payload;
+  },
+
   async closeServiceRequest(id, body = {}) {
     const payload = await restFetch(`/api/v1/service-requests/${encodeURIComponent(id)}/close`, {
       method: 'POST', body
@@ -335,6 +349,11 @@ export const rwaApi = {
     const payload = await webFetch(`/api/Auth/notifications?targetPortal=RWA${q}`);
     const data = payload?.data ?? payload ?? [];
     return Array.isArray(data) ? data : [];
+  },
+
+  async createNotification(body) {
+    const payload = await webFetch('/api/Auth/notifications', { method: 'POST', body });
+    return payload?.data ?? payload;
   },
 
   async getMaintenanceDues(propertyId) {

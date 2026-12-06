@@ -111,7 +111,40 @@ export const RwaProvider = ({ children }) => {
       }
 
       if (complaintsRes.status === 'fulfilled') {
-        setComplaints(complaintsRes.value || []);
+        const srStatusMap = {
+          PENDING: 'Pending',
+          PENDING_APPROVAL: 'Pending Approval',
+          APPROVED: 'Approved',
+          ASSIGNED: 'Assigned',
+          IN_PROGRESS: 'In Progress',
+          ON_HOLD: 'On Hold',
+          RESOLVED: 'Resolved',
+          CLOSED: 'Closed',
+          REJECTED: 'Rejected',
+          CANCELLED: 'Cancelled'
+        };
+        const normalizedComplaints = (complaintsRes.value || []).map((sr) => {
+          const rawStatus = sr.status || 'PENDING';
+          const mappedStatus = srStatusMap[rawStatus] || rawStatus;
+          return {
+            ...sr,
+            id: sr.publicId || sr.id || sr._id,
+            title: sr.title || sr.classification?.category || 'Service Request',
+            category: sr.classification?.category || sr.category || 'Other',
+            apartment: sr.property?.apartmentName || sr.apartment || 'Community',
+            tower: sr.property?.tower || sr.tower || '',
+            floor: sr.property?.floor || sr.floor || '',
+            location: sr.property?.placeName || sr.property?.flatNumber || sr.location || 'Common Area',
+            complaintScope: sr.property?.complaintScope || sr.complaintScope || 'Common Area',
+            submittedBy: sr.requester?.name || sr.submittedBy || 'Resident',
+            priority: sr.priority === 'URGENT' ? 'Urgent' : sr.priority === 'HIGH' ? 'High' : (sr.priority || 'Normal'),
+            status: mappedStatus,
+            requiresApproval: rawStatus === 'PENDING_APPROVAL' || Boolean(sr.approval?.required),
+            approvedByRwa: !['PENDING', 'PENDING_APPROVAL', 'REJECTED'].includes(rawStatus),
+            createdAt: sr.createdAt || ''
+          };
+        });
+        setComplaints(normalizedComplaints);
       }
 
       if (agenciesRes.status === 'fulfilled' && Array.isArray(agenciesRes.value)) {
@@ -231,19 +264,40 @@ export const RwaProvider = ({ children }) => {
 
   const updateComplaintStatus = useCallback(async (complaintId, newStatus, note = '') => {
     try {
-      if (newStatus === 'Resolved') {
+      const normalized = String(newStatus || '').trim().toLowerCase();
+      if (normalized === 'approved' || normalized === 'assigned') {
+        await rwaApi.approveServiceRequest(complaintId, { reason: note || 'Approved by RWA' });
+      } else if (normalized === 'rejected') {
+        await rwaApi.rejectServiceRequest(complaintId, { reason: note || 'Rejected by RWA' });
+      } else if (normalized === 'resolved') {
         await rwaApi.resolveServiceRequest(complaintId, { note });
-      } else if (newStatus === 'Closed') {
+      } else if (normalized === 'closed') {
         await rwaApi.closeServiceRequest(complaintId, { note });
+        const matched = complaints.find((c) => c.id === complaintId || c.publicId === complaintId);
+        if (!matched || String(matched.complaintScope || '').toLowerCase().includes('common')) {
+          rwaApi.createNotification({
+            title: 'Thank You! Common Area Request Completed',
+            message: `Thank you! Your common area request (${complaintId}) has been completed.`,
+            notificationType: 'maintenance',
+            targetPortal: 'Resident',
+            referenceId: complaintId
+          }).catch(() => {});
+        }
       }
       await loadLiveData();
-      showToast('Complaint status updated.');
+      showToast(
+        normalized === 'approved'
+          ? 'Approved and released to Estate Agency portal.'
+          : normalized === 'closed'
+            ? 'Request closed and Thank You notification sent to Residence.'
+            : 'Complaint status updated.'
+      );
       return { success: true };
     } catch (err) {
       showToast(err?.message || 'Failed to update complaint.', 'error');
       return { success: false };
     }
-  }, [loadLiveData, showToast]);
+  }, [complaints, loadLiveData, showToast]);
 
   // ── SQL-backed module actions ─────────────────────────────────────────
   const addAnnouncement = useCallback(async (data) => {
