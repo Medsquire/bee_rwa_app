@@ -381,6 +381,25 @@ export const rwaApi = {
     return payload?.data ?? payload;
   },
 
+  async getGovernanceMembers(agencyId) {
+    const path = agencyId
+      ? `/api/Agency/${encodeURIComponent(agencyId)}/governance`
+      : '/api/Agency/governance';
+    const payload = await webFetch(path);
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async saveGovernanceMember(body) {
+    const payload = await webFetch('/api/Agency/governance', { method: 'POST', body });
+    return payload?.data ?? payload;
+  },
+
+  async deleteGovernanceMember(memberId) {
+    const payload = await webFetch(`/api/Agency/governance/${encodeURIComponent(memberId)}`, { method: 'DELETE' });
+    return payload?.data ?? payload;
+  },
+
   // ── File Upload ───────────────────────────────────────────────────────────
   async uploadFile(file) {
     const formData = new FormData();

@@ -85,7 +85,8 @@ export const RwaProvider = ({ children }) => {
         notificationsRes,
         duesRes,
         financeRes,
-        registrationsRes
+        registrationsRes,
+        governanceRes
       ] = await Promise.allSettled([
         rwaApi.getProperties(),
         rwaApi.getServiceRequests(),
@@ -98,7 +99,8 @@ export const RwaProvider = ({ children }) => {
         rwaApi.getNotifications(),
         rwaApi.getMaintenanceDues(),
         rwaApi.getFinanceSummary(),
-        rwaApi.getRegistrationRequests()
+        rwaApi.getRegistrationRequests(),
+        rwaApi.getGovernanceMembers()
       ]);
 
       if (propsRes.status === 'fulfilled' && Array.isArray(propsRes.value)) {
@@ -136,14 +138,34 @@ export const RwaProvider = ({ children }) => {
         setNotifications(notificationsRes.value);
       }
       if (duesRes.status === 'fulfilled' && Array.isArray(duesRes.value)) {
-        setMaintenanceDues(duesRes.value);
-        setTransactions(duesRes.value.filter(d => d.paidDate));
+        const normalizedDues = duesRes.value.map((d) => ({
+          ...d,
+          apartment: d.propertyName || d.apartment || '',
+          flat: d.flatNumber || d.flat || '',
+          billingPeriod: d.billingMonth || d.billingPeriod || '',
+          amountDue: Number(d.amount || d.amountDue || 0),
+          amountPaid: d.status === 'Paid' ? Number(d.amount || 0) : 0,
+          outstanding: d.status === 'Paid' ? 0 : Number(d.amount || 0)
+        }));
+        setMaintenanceDues(normalizedDues);
+        setTransactions(normalizedDues.filter(d => d.paidDate));
       }
       if (financeRes.status === 'fulfilled' && financeRes.value) {
         setFinanceSummary(financeRes.value);
       }
       if (registrationsRes.status === 'fulfilled' && Array.isArray(registrationsRes.value)) {
         setRegistrationRequests(registrationsRes.value);
+      }
+      if (governanceRes.status === 'fulfilled' && Array.isArray(governanceRes.value)) {
+        setCouncilUsers(governanceRes.value.map((g) => ({
+          ...g,
+          name: g.name || '',
+          role: g.role || 'Executive',
+          phone: g.phone || '',
+          email: g.email || '',
+          tower: g.propertyName || g.blockCode || '',
+          flat: g.office || ''
+        })));
       }
     } catch (err) {
       showToast(err?.message || 'Failed to load workspace data.', 'error');
@@ -316,6 +338,90 @@ export const RwaProvider = ({ children }) => {
     }
   }, [showToast]);
 
+  const cancelBooking = useCallback(async (id) => {
+    return updateBooking(id, { status: 'Cancelled' });
+  }, [updateBooking]);
+
+  const recordMaintenancePayment = useCallback(async (dueId, amount, paymentMethod = 'UPI') => {
+    try {
+      await rwaApi.payMaintenanceDue(dueId, { paymentMethod });
+      const nowIso = new Date().toISOString();
+      setMaintenanceDues(prev =>
+        prev.map(d => d.id === dueId
+          ? { ...d, status: 'Paid', amountPaid: d.amountDue || amount, outstanding: 0, paidDate: nowIso, paymentMethod }
+          : d)
+      );
+      showToast('Maintenance payment recorded in SQL.');
+    } catch (err) {
+      showToast(err?.message || 'Failed to record payment.', 'error');
+    }
+  }, [showToast]);
+
+  const submitComplaint = addComplaint;
+  const updateAgencyStatus = useCallback((agencyId, status) => {
+    setAgencies(prev => prev.map(a => a.id === agencyId ? { ...a, agreementStatus: status } : a));
+  }, []);
+
+  const addCouncilUser = useCallback(async (userData) => {
+    try {
+      const saved = await rwaApi.saveGovernanceMember({
+        propertyId: apartments[0]?.id || null,
+        propertyName: userData.tower || apartments[0]?.name || '',
+        level: 'RWA',
+        blockCode: userData.tower || '',
+        name: userData.name,
+        role: userData.role,
+        email: userData.email,
+        phone: userData.phone,
+        office: userData.flat || ''
+      });
+      const normalized = {
+        ...userData,
+        ...(saved || {}),
+        id: saved?.id || `council-${Date.now()}`,
+        tower: saved?.propertyName || userData.tower || '',
+        flat: saved?.office || userData.flat || ''
+      };
+      setCouncilUsers(prev => [normalized, ...prev]);
+      showToast('Committee member added to SQL.');
+      return normalized;
+    } catch (err) {
+      showToast(err?.message || 'Failed to add committee member.', 'error');
+      return null;
+    }
+  }, [apartments, showToast]);
+
+  const updateCouncilUser = useCallback(async (id, updates) => {
+    try {
+      const saved = await rwaApi.saveGovernanceMember({
+        id: String(id),
+        propertyId: apartments[0]?.id || null,
+        propertyName: updates.tower || '',
+        level: 'RWA',
+        blockCode: updates.tower || '',
+        name: updates.name,
+        role: updates.role,
+        email: updates.email,
+        phone: updates.phone,
+        office: updates.flat || ''
+      });
+      setCouncilUsers(prev => prev.map(u => u.id === id ? { ...u, ...updates, ...(saved || {}) } : u));
+      showToast('Committee member updated in SQL.');
+    } catch (err) {
+      showToast(err?.message || 'Failed to update committee member.', 'error');
+    }
+  }, [apartments, showToast]);
+
+  const deleteCouncilUser = useCallback(async (id) => {
+    try {
+      await rwaApi.deleteGovernanceMember(id);
+      setCouncilUsers(prev => prev.filter(u => u.id !== id));
+      showToast('Committee member removed from SQL.');
+    } catch (err) {
+      showToast(err?.message || 'Failed to remove committee member.', 'error');
+    }
+  }, [showToast]);
+
   // Role/permission helpers (from currentUser)
   const currentRoleKey = currentUser?.role?.toLowerCase() || 'president';
   const currentRole = {
@@ -352,18 +458,23 @@ export const RwaProvider = ({ children }) => {
     submitRegistration: addRegistrationRequest,
     updateRegistrationRequest,
     facilities, setFacilities, updateFacility,
-    bookings, addBooking, updateBooking,
+    bookings, addBooking, updateBooking, cancelBooking,
     financeSummary, setFinanceSummary,
-    maintenanceDues, setMaintenanceDues,
+    maintenanceDues, setMaintenanceDues, recordMaintenancePayment,
     transactions, setTransactions,
     announcements, addAnnouncement,
     notifications, setNotifications,
     userss, setuserss,
     councilUsers, setCouncilUsers,
-    // Complaint actions
+    addCouncilUser,
+    updateCouncilUser,
+    deleteCouncilUser,
+    // Complaint & Agency actions
     addComplaint,
+    submitComplaint,
     updateComplaintStatus,
     setComplaints,
+    updateAgencyStatus,
     // Reload
     loadLiveData,
     // UI
