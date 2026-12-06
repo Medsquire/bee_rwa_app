@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ApartmentBadge } from '../components/CommonUI';
-import { getFlatsForTower, UN_OCCUPIED_FLATS_SET, TOWERS_CONFIG } from '../data/initialData';
 import { 
   UserPlus, 
   CheckCircle2, 
@@ -15,14 +14,38 @@ import {
 } from 'lucide-react';
 
 export const ResidentRegistration = () => {
-  const { apartments, residents, submitRegistration, setActiveTab } = useRwa();
+  const { apartments = [], residents = [], submitRegistration, setActiveTab } = useRwa();
+
+  const apartmentOptions = useMemo(() => {
+    const opts = [];
+    (apartments || []).forEach((apt) => {
+      const aptName = apt.name || apt.propertyName || apt.id || 'Property';
+      const towers = apt.towers || apt.blocks || [];
+      if (Array.isArray(towers) && towers.length > 0) {
+        towers.forEach((t) => {
+          opts.push({
+            value: t.name || t.code || aptName,
+            label: `${aptName} — ${t.name || t.code || 'Block'}`,
+            flats: t.flats || []
+          });
+        });
+      } else {
+        opts.push({
+          value: aptName,
+          label: aptName,
+          flats: apt.flats || []
+        });
+      }
+    });
+    return opts;
+  }, [apartments]);
 
   const [formData, setFormData] = useState({
     fullName: '',
     email: '',
     phone: '',
     residentType: 'Flat Owner',
-    apartment: 'Tower-1',
+    apartment: apartmentOptions[0]?.value || '',
     flatNumber: '',
     ownerName: '',
     docType: 'Sale Deed / Title Deed',
@@ -32,18 +55,29 @@ export const ResidentRegistration = () => {
   });
 
   const [selectedFloor, setSelectedFloor] = useState('All');
-  const [isCustomFlat, setIsCustomFlat] = useState(false);
+  const [isCustomFlat, setIsCustomFlat] = useState(true);
   const [errors, setErrors] = useState({});
   const [submittedId, setSubmittedId] = useState(null);
 
-  // Available flats for the selected tower / apartment
+  // Available flats for the selected tower / apartment from live property data
   const availableFlats = useMemo(() => {
-    return getFlatsForTower(formData.apartment);
-  }, [formData.apartment]);
+    const matched = apartmentOptions.find((o) => o.value === formData.apartment);
+    const rawFlats = matched?.flats;
+    if (!Array.isArray(rawFlats)) return [];
+    return rawFlats.map((f) =>
+      typeof f === 'string'
+        ? { flat: f, floor: 1, isVacant: false }
+        : {
+            flat: f.flatNumber || f.flat || f.name || f.id || '',
+            floor: Number(f.floor || f.floorNumber || 1),
+            isVacant: Boolean(f.isVacant || f.status === 'Vacant')
+          }
+    ).filter((f) => f.flat);
+  }, [apartmentOptions, formData.apartment]);
 
   // Max floors in the currently selected tower
   const maxFloors = useMemo(() => {
-    if (availableFlats.length === 0) return 38;
+    if (availableFlats.length === 0) return 1;
     return Math.max(...availableFlats.map(f => f.floor));
   }, [availableFlats]);
 
@@ -72,7 +106,8 @@ export const ResidentRegistration = () => {
       flatNumber: ''
     }));
     setSelectedFloor('All');
-    setIsCustomFlat(false);
+    const matched = apartmentOptions.find((o) => o.value === newApt);
+    setIsCustomFlat(!matched?.flats || matched.flats.length === 0);
   };
 
   const handleFlatSelect = (e) => {
@@ -172,7 +207,7 @@ export const ResidentRegistration = () => {
                 email: '',
                 phone: '',
                 residentType: 'Flat Owner',
-                apartment: 'Tower-1',
+                apartment: apartmentOptions[0]?.value || '',
                 flatNumber: '',
                 ownerName: '',
                 docType: 'Sale Deed / Title Deed',
@@ -181,7 +216,7 @@ export const ResidentRegistration = () => {
                 agreed: false
               });
               setSelectedFloor('All');
-              setIsCustomFlat(false);
+              setIsCustomFlat(availableFlats.length === 0);
             }}
           >
             Submit Another Request
@@ -276,16 +311,26 @@ export const ResidentRegistration = () => {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '18px' }}>
             <div className="form-group">
               <label className="form-label required">Apartment Complex / Block</label>
-              <select 
-                className="form-control"
-                value={formData.apartment}
-                onChange={handleApartmentChange}
-              >
-                <option value="Tower-1">Tower-1 (Golden Tower 1)</option>
-                <option value="Tower-2">Tower-2 (Golden Tower 2)</option>
-                <option value="Tower-3">Tower-3 (Golden Tower 3)</option>
-                <option value="Golden Apartment (All Towers)">Golden Apartment (All Towers)</option>
-              </select>
+              {apartmentOptions.length > 0 ? (
+                <select 
+                  className="form-control"
+                  value={formData.apartment}
+                  onChange={handleApartmentChange}
+                >
+                  <option value="">-- Select Property / Tower --</option>
+                  {apartmentOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  placeholder="Enter property or tower name"
+                  className="form-control"
+                  value={formData.apartment}
+                  onChange={handleApartmentChange}
+                />
+              )}
             </div>
 
             <div className="form-group">
@@ -333,7 +378,7 @@ export const ResidentRegistration = () => {
                         return (
                           <optgroup key={fl} label={`Floor ${fl} (${floorFlats.length} flats)`}>
                             {floorFlats.map(f => {
-                              const isVacant = UN_OCCUPIED_FLATS_SET.has(f.flat);
+                              const isVacant = f.isVacant;
                               const resident = residentMap.get(f.flat);
                               let label = f.flat;
                               if (isVacant) {
@@ -352,7 +397,7 @@ export const ResidentRegistration = () => {
                       })
                     ) : (
                       filteredFlats.map(f => {
-                        const isVacant = UN_OCCUPIED_FLATS_SET.has(f.flat);
+                        const isVacant = f.isVacant;
                         const resident = residentMap.get(f.flat);
                         let label = f.flat;
                         if (isVacant) {

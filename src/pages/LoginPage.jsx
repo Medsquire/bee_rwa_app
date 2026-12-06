@@ -19,7 +19,7 @@ import {
 
 export const LoginPage = () => {
   const { login } = useRwa();
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(''); // used as email field
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -30,24 +30,21 @@ export const LoginPage = () => {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSubmitted, setForgotSubmitted] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
     if (!username.trim() || !password.trim()) {
-      setError('Please enter both username and password.');
+      setError('Please enter both email and password.');
       return;
     }
 
     setIsLoading(true);
-
-    setTimeout(() => {
-      const res = login(username, password);
-      setIsLoading(false);
-      if (!res.success) {
-        setError(res.error || 'Invalid credentials.');
-      }
-    }, 400);
+    const res = await login(username.trim(), password);
+    setIsLoading(false);
+    if (!res.success) {
+      setError(res.error || 'Invalid credentials.');
+    }
   };
 
   const handleForgotSubmit = (e) => {
@@ -147,14 +144,14 @@ export const LoginPage = () => {
           {/* Username input */}
           <div>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'rgba(255, 255, 255, 0.9)', marginBottom: '5px' }}>
-              Username
+              Email Address
             </label>
             <div style={{ position: 'relative' }}>
               <User size={15} strokeWidth={1.5} style={{ position: 'absolute', left: '12px', top: '11px', color: 'rgba(255, 255, 255, 0.45)' }} />
               <input
-                type="text"
+                type="email"
                 className="form-control"
-                placeholder="sujana or kavaya"
+                placeholder="email@beeproperty.org"
                 value={username}
                 onChange={e => { setUsername(e.target.value); setError(''); }}
                 style={{

@@ -1,0 +1,393 @@
+/**
+ * RWA Portal API Client
+ * rest_apis  = https://bpm-backend-80wo.onrender.com  (auth, service-requests/complaints)
+ * web_apis   = http://bpm.runasp.net                  (properties, RWA, agencies, settings)
+ */
+
+const REST_API_BASE = (
+  import.meta.env.rest_apis ||
+  import.meta.env.VITE_REST_APIS ||
+  import.meta.env.VITE_API_URL ||
+  ''
+).replace(/\/+$/, '');
+
+const WEB_API_BASE = (
+  import.meta.env.web_apis ||
+  import.meta.env.VITE_WEB_APIS ||
+  ''
+).replace(/\/+$/, '');
+
+const TOKEN_KEY = 'bee_rwa_access_token';
+const REFRESH_TOKEN_KEY = 'bee_rwa_refresh_token';
+const USER_KEY = 'bee_rwa_user';
+
+// ─── Token helpers ─────────────────────────────────────────────────────────
+export function getAccessToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+}
+export function getRefreshToken() {
+  try { return localStorage.getItem(REFRESH_TOKEN_KEY) || ''; } catch { return ''; }
+}
+export function setTokens({ accessToken, refreshToken } = {}) {
+  try {
+    if (accessToken) localStorage.setItem(TOKEN_KEY, accessToken);
+    if (refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  } catch { /* ignore */ }
+}
+export function clearTokens() {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+  } catch { /* ignore */ }
+}
+export function getStoredUser() {
+  try {
+    const s = localStorage.getItem(USER_KEY);
+    return s ? JSON.parse(s) : null;
+  } catch { return null; }
+}
+export function setStoredUser(user) {
+  try {
+    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(USER_KEY);
+  } catch { /* ignore */ }
+}
+
+// ─── Generic fetch helpers ────────────────────────────────────────────────
+let inFlightRefresh = null;
+
+async function attemptRefresh() {
+  if (inFlightRefresh) return inFlightRefresh;
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) {
+    clearTokens();
+    window.dispatchEvent(new CustomEvent('bee:auth-expired'));
+    throw new Error('Session expired. Please sign in again.');
+  }
+  inFlightRefresh = (async () => {
+    try {
+      const res = await fetch(`${REST_API_BASE}/api/v1/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken })
+      });
+      const payload = await res.json().catch(() => ({}));
+      const newToken = payload?.data?.accessToken || payload?.data?.token;
+      if (!res.ok || !newToken) throw new Error('Token refresh failed.');
+      setTokens({ accessToken: newToken, refreshToken: payload?.data?.refreshToken });
+      return newToken;
+    } catch (err) {
+      clearTokens();
+      window.dispatchEvent(new CustomEvent('bee:auth-expired'));
+      throw err;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+  return inFlightRefresh;
+}
+
+async function restFetch(path, options = {}, _retried = false) {
+  if (!REST_API_BASE) throw new Error('REST API base URL is not configured.');
+  const { method = 'GET', body, headers = {}, auth = true } = options;
+
+  const reqHeaders = { ...headers };
+  let reqBody = body;
+  if (body !== undefined && body !== null && !(body instanceof FormData)) {
+    reqHeaders['Content-Type'] = 'application/json';
+    reqBody = JSON.stringify(body);
+  }
+  if (auth) {
+    const token = getAccessToken();
+    if (token) reqHeaders.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${REST_API_BASE}${path}`, {
+    method,
+    headers: reqHeaders,
+    ...(reqBody !== undefined ? { body: reqBody } : {})
+  });
+
+  if (res.status === 401 && auth && !_retried) {
+    await attemptRefresh();
+    return restFetch(path, options, true);
+  }
+
+  const text = await res.text();
+  let payload = {};
+  try { payload = text ? JSON.parse(text) : {}; } catch { payload = { message: text }; }
+
+  if (!res.ok || payload?.success === false) {
+    const msg = payload?.message || `Request failed (${res.status})`;
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return payload;
+}
+
+async function webFetch(path, options = {}) {
+  if (!WEB_API_BASE) throw new Error('Web API base URL is not configured.');
+  const { method = 'GET', body, headers = {} } = options;
+
+  const reqHeaders = { ...headers };
+  let reqBody = body;
+  if (body !== undefined && body !== null && !(body instanceof FormData)) {
+    reqHeaders['Content-Type'] = 'application/json';
+    reqBody = JSON.stringify(body);
+  }
+
+  const res = await fetch(`${WEB_API_BASE}${path}`, {
+    method,
+    headers: reqHeaders,
+    ...(reqBody !== undefined ? { body: reqBody } : {})
+  });
+
+  const text = await res.text();
+  let payload = {};
+  try { payload = text ? JSON.parse(text) : {}; } catch { payload = { message: text }; }
+
+  if (!res.ok || payload?.success === false) {
+    const msg = payload?.message || `Web API error (${res.status})`;
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return payload;
+}
+
+function genIdempotencyKey(prefix = 'rwa') {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+// ─── API surface ─────────────────────────────────────────────────────────────
+export const rwaApi = {
+  REST_API_BASE,
+  WEB_API_BASE,
+  getAccessToken,
+  clearTokens,
+  getStoredUser,
+  setStoredUser,
+
+  // ── Auth ─────────────────────────────────────────────────────────────────
+  async login(email, password) {
+    const payload = await restFetch('/api/v1/auth/login', {
+      method: 'POST',
+      body: { email, password },
+      auth: false
+    });
+    const data = payload?.data ?? payload ?? {};
+    const accessToken = data.accessToken || data.token;
+    if (!accessToken) throw new Error('No access token returned from login.');
+    setTokens({ accessToken, refreshToken: data.refreshToken });
+    if (data.user) setStoredUser(data.user);
+    return data;
+  },
+
+  async getMe() {
+    const payload = await restFetch('/api/v1/auth/me');
+    return payload?.data ?? payload;
+  },
+
+  async logout() {
+    try {
+      if (getAccessToken()) await restFetch('/api/v1/auth/logout', { method: 'POST', body: {} });
+    } catch { /* ignore */ } finally {
+      clearTokens();
+    }
+  },
+
+  // ── Service Requests (complaints) ─────────────────────────────────────────
+  async getServiceRequests(page = 1, limit = 100) {
+    const payload = await restFetch(`/api/v1/service-requests?page=${page}&limit=${limit}`);
+    const data = payload?.data ?? payload ?? {};
+    return Array.isArray(data) ? data : (data.items || data.requests || []);
+  },
+
+  async getServiceRequestById(id) {
+    const payload = await restFetch(`/api/v1/service-requests/${encodeURIComponent(id)}`);
+    return payload?.data ?? payload;
+  },
+
+  async createComplaint(body) {
+    const idKey = genIdempotencyKey('rwa-complaint');
+    const payload = await restFetch('/api/v1/integrations/rwa/complaints', {
+      method: 'POST',
+      headers: {
+        'x-client-id': 'rwa-api-client',
+        'Idempotency-Key': idKey
+      },
+      body
+    });
+    return payload?.data ?? payload;
+  },
+
+  async resolveServiceRequest(id, body = {}) {
+    const payload = await restFetch(`/api/v1/service-requests/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST', body
+    });
+    return payload?.data ?? payload;
+  },
+
+  async closeServiceRequest(id, body = {}) {
+    const payload = await restFetch(`/api/v1/service-requests/${encodeURIComponent(id)}/close`, {
+      method: 'POST', body
+    });
+    return payload?.data ?? payload;
+  },
+
+  // ── Properties / RWA / Agencies (web_apis) ────────────────────────────────
+  async getProperties(params = {}) {
+    const q = new URLSearchParams(params).toString();
+    const payload = await webFetch(`/api/Property${q ? `?${q}` : ''}`);
+    const data = payload?.data ?? payload ?? {};
+    return Array.isArray(data) ? data : (data.items || []);
+  },
+
+  async getPropertyById(id) {
+    const payload = await webFetch(`/api/Property/${encodeURIComponent(id)}`);
+    return payload?.data ?? payload;
+  },
+
+  async getPropertyRwa(propertyId) {
+    const payload = await webFetch(`/api/Property/${encodeURIComponent(propertyId)}/rwa`);
+    return payload?.data ?? payload;
+  },
+
+  async getPropertyBlocks(propertyId) {
+    const payload = await webFetch(`/api/Property/${encodeURIComponent(propertyId)}/blocks`);
+    const data = payload?.data ?? payload ?? {};
+    return Array.isArray(data) ? data : (data.items || []);
+  },
+
+  async getAgencies(params = {}) {
+    const q = new URLSearchParams(params).toString();
+    const payload = await webFetch(`/api/Agency${q ? `?${q}` : ''}`);
+    const data = payload?.data ?? payload ?? {};
+    return Array.isArray(data) ? data : (data.items || []);
+  },
+
+  async getAgencyById(id) {
+    const payload = await webFetch(`/api/Agency/${encodeURIComponent(id)}`);
+    return payload?.data ?? payload;
+  },
+
+  async getSecurityDeployments(params = {}) {
+    const q = new URLSearchParams(params).toString();
+    const payload = await webFetch(`/api/Security/deployments${q ? `?${q}` : ''}`);
+    const data = payload?.data ?? payload ?? {};
+    return Array.isArray(data) ? data : (data.items || []);
+  },
+
+  async getDashboardMetrics() {
+    const payload = await webFetch('/api/Dashboard/metrics');
+    return payload?.data ?? payload;
+  },
+
+  async getResidents(propertyId) {
+    const path = propertyId
+      ? `/api/Property/${encodeURIComponent(propertyId)}/residents`
+      : '/api/Property/residents';
+    const payload = await webFetch(path);
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getFacilities(communityId) {
+    const q = communityId ? `?communityId=${encodeURIComponent(communityId)}` : '';
+    const payload = await webFetch(`/api/Community/amenities${q}`);
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getBookings(propertyId) {
+    const q = propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : '';
+    const payload = await webFetch(`/api/Community/bookings${q}`);
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async createBooking(body) {
+    const payload = await webFetch('/api/Community/bookings', { method: 'POST', body });
+    return payload?.data ?? payload;
+  },
+
+  async updateBooking(id, body) {
+    const payload = await webFetch(`/api/Community/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body });
+    return payload?.data ?? payload;
+  },
+
+  async getAnnouncements(propertyId) {
+    const q = propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : '';
+    const payload = await webFetch(`/api/Community/announcements${q}`);
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async createAnnouncement(body) {
+    const payload = await webFetch('/api/Community/announcements', { method: 'POST', body });
+    return payload?.data ?? payload;
+  },
+
+  async getNotifications(propertyId) {
+    const q = propertyId ? `&propertyId=${encodeURIComponent(propertyId)}` : '';
+    const payload = await webFetch(`/api/Auth/notifications?targetPortal=RWA${q}`);
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getMaintenanceDues(propertyId) {
+    const path = propertyId
+      ? `/api/Property/${encodeURIComponent(propertyId)}/dues`
+      : '/api/Property/dues';
+    const payload = await webFetch(path);
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getFinanceSummary(propertyId) {
+    const path = propertyId
+      ? `/api/Property/${encodeURIComponent(propertyId)}/finance-summary`
+      : '/api/Property/finance-summary';
+    const payload = await webFetch(path);
+    return payload?.data ?? payload;
+  },
+
+  async payMaintenanceDue(dueId, body = {}) {
+    const payload = await webFetch(`/api/Property/dues/${encodeURIComponent(dueId)}/pay`, { method: 'PATCH', body });
+    return payload?.data ?? payload;
+  },
+
+  async getRegistrationRequests(propertyId) {
+    const path = propertyId
+      ? `/api/Property/${encodeURIComponent(propertyId)}/registrations`
+      : '/api/Property/registrations';
+    const payload = await webFetch(path);
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async createRegistrationRequest(propertyId, body) {
+    const path = propertyId
+      ? `/api/Property/${encodeURIComponent(propertyId)}/registrations`
+      : '/api/Property/registrations';
+    const payload = await webFetch(path, { method: 'POST', body });
+    return payload?.data ?? payload;
+  },
+
+  async reviewRegistrationRequest(regId, body) {
+    const payload = await webFetch(`/api/Property/registrations/${encodeURIComponent(regId)}/review`, { method: 'PATCH', body });
+    return payload?.data ?? payload;
+  },
+
+  // ── File Upload ───────────────────────────────────────────────────────────
+  async uploadFile(file) {
+    const formData = new FormData();
+    formData.append('file', file);
+    const payload = await webFetch('/api/Upload', { method: 'POST', body: formData });
+    return payload?.data ?? payload;
+  }
+};
+
+export default rwaApi;
