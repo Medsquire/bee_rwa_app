@@ -23,7 +23,7 @@ export const MyBookings = () => {
   const displayedBookings = bookings.filter(b => {
     const isMine = isManagement 
       ? true 
-      : (b.bookedBy.includes(currentUser.name) || b.flatNumber === currentUser.flatNumber);
+      : ((b.bookedBy || b.residentName || '').includes(currentUser?.name || '') || (currentUser?.flatNumber && b.flatNumber === currentUser.flatNumber));
 
     const matchesStatus = filterStatus === 'All' || b.status === filterStatus;
     return isMine && matchesStatus;

@@ -41,17 +41,17 @@ export const UserProfile = () => {
             fontWeight: 800,
             boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)'
           }}>
-            {currentUser.avatar}
+            {currentUser?.avatar || (currentUser?.name || 'RM').slice(0, 2).toUpperCase()}
           </div>
 
           <div style={{ flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>{currentUser.name}</h2>
-              <span className="badge badge-indigo">{currentUser.roleTitle}</span>
+              <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>{currentUser?.name || 'RWA Member'}</h2>
+              <span className="badge badge-indigo">{currentUser?.roleTitle || currentUser?.role || 'RWA Committee'}</span>
               <span className="badge badge-success">Active Member</span>
             </div>
             <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              Member ID: RWA-2026-M{currentUser.flatNumber.replace('-', '')} 
+              Member ID: RWA-2026-M{(currentUser?.flatNumber || currentUser?.id || '001').toString().replace('-', '')}
             </p>
           </div>
         </div>
@@ -65,23 +65,23 @@ export const UserProfile = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8125rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Apartment Complex:</span>
-                <strong>{currentUser.apartment}</strong>
+                <strong>{currentUser?.apartment || currentUser?.apartmentName || 'Community'}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Flat / Unit No:</span>
-                <strong style={{ color: 'var(--electric-blue)' }}>{currentUser.flatNumber}</strong>
+                <strong style={{ color: 'var(--electric-blue)' }}>{currentUser?.flatNumber || 'Committee Office'}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Resident Status:</span>
-                <strong>{currentUser.residentType}</strong>
+                <strong>{currentUser?.residentType || 'Committee Member'}</strong>
               </div>
-              {currentUser.flatSize && (
+              {currentUser?.flatSize && (
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Carpet Area:</span>
                   <strong>{currentUser.flatSize}</strong>
                 </div>
               )}
-              {currentUser.landlordName && (
+              {currentUser?.landlordName && (
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Flat Owner / Landlord:</span>
                   <strong>{currentUser.landlordName}</strong>
@@ -97,17 +97,17 @@ export const UserProfile = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8125rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Registered Email:</span>
-                <strong>{currentUser.email}</strong>
+                <strong>{currentUser?.email || '-'}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Phone Number:</span>
-                <strong>{currentUser.phone}</strong>
+                <strong>{currentUser?.phone || '-'}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Parking Bay Allotted:</span>
-                <strong>{currentUser.parkingSlot || 'Basement Bay 14'}</strong>
+                <strong>{currentUser?.parkingSlot || 'Basement Bay 14'}</strong>
               </div>
-              {currentUser.term && (
+              {currentUser?.term && (
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Committee Tenure:</span>
                   <strong>{currentUser.term}</strong>
@@ -123,9 +123,9 @@ export const UserProfile = () => {
             System Permissions & Feature Access
           </h4>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {currentUser.permissions.map((p, idx) => (
+            {(currentUser?.permissions || ['manage_complaints', 'view_reports', 'view_directory']).map((p, idx) => (
               <span key={idx} className="badge badge-cyan" style={{ padding: '6px 12px' }}>
-                <ShieldCheck size={12} /> {p.replace('_', ' ').toUpperCase()}
+                <ShieldCheck size={12} /> {String(p).replace('_', ' ').toUpperCase()}
               </span>
             ))}
           </div>
