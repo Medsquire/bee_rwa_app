@@ -129,9 +129,13 @@ async function restFetch(path, options = {}, _retried = false) {
 
 async function webFetch(path, options = {}) {
   if (!WEB_API_BASE) throw new Error('Web API base URL is not configured.');
-  const { method = 'GET', body, headers = {} } = options;
+  const { method = 'GET', body, headers = {}, auth = true } = options;
 
   const reqHeaders = { ...headers };
+  if (auth) {
+    const token = getAccessToken();
+    if (token && !reqHeaders.Authorization) reqHeaders.Authorization = `Bearer ${token}`;
+  }
   let reqBody = body;
   if (body !== undefined && body !== null && !(body instanceof FormData)) {
     reqHeaders['Content-Type'] = 'application/json';
@@ -170,13 +174,13 @@ export const rwaApi = {
   getStoredUser,
   setStoredUser,
 
-  // ── Auth ─────────────────────────────────────────────────────────────────
+  // ── Auth (SQL Web API /api/Auth/*) ───────────────────────────────────────
   async login(identifier, password) {
     const isPhone = /^\d{10}$/.test(identifier);
     const body = isPhone ? { phone: identifier, password } : { email: identifier, password };
     let payload;
     try {
-      payload = await restFetch('/api/v1/auth/login', {
+      payload = await webFetch('/api/Auth/login', {
         method: 'POST',
         body,
         auth: false
@@ -188,7 +192,7 @@ export const rwaApi = {
       throw err;
     }
     const data = payload?.data ?? payload ?? {};
-    const accessToken = data.accessToken || data.token;
+    const accessToken = data.accessToken || data.token || data.user?.token;
     if (!accessToken) throw new Error('No access token returned from login.');
     setTokens({ accessToken, refreshToken: data.refreshToken });
     if (data.user) setStoredUser(data.user);
@@ -196,7 +200,7 @@ export const rwaApi = {
   },
 
   async getMe() {
-    const payload = await restFetch('/api/v1/auth/me');
+    const payload = await webFetch('/api/Auth/me');
     return payload?.data ?? payload;
   },
 
