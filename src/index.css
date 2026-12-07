@@ -1022,3 +1022,55 @@ select {
 
 
 
+
+/* ==========================================================================
+   RESPONSIVE BREAKPOINTS FOR ALL DEVICES (Desktop, Tablet, Mobile)
+   ========================================================================== */
+
+/* Tablet (<= 1024px) */
+@media (max-width: 1024px) {
+  .desktop-sidebar {
+    width: 220px !important;
+  }
+  .content-container {
+    padding: 20px !important;
+  }
+}
+
+/* Mobile (<= 768px) */
+@media (max-width: 768px) {
+  .desktop-sidebar {
+    display: none !important;
+  }
+  .mobile-bottom-nav {
+    display: flex !important;
+  }
+  header {
+    padding: 12px 16px !important;
+  }
+  .content-container {
+    padding: 14px 12px 84px 12px !important;
+  }
+  .data-table-wrapper,
+  table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .modal-content,
+  .modal-card {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+    margin: 12px !important;
+  }
+}
+
+/* Small Mobile (<= 480px) */
+@media (max-width: 480px) {
+  header h2 {
+    font-size: 1.05rem !important;
+  }
+  .content-container {
+    padding: 12px 10px 84px 10px !important;
+  }
+}

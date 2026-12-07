@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { RwaProvider, useRwa } from './context/RwaContext';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
+import MobileBottomNav from './components/MobileBottomNav';
 import { RoleBanner } from './components/RoleBanner';
 
 // Pages
@@ -120,6 +121,7 @@ const AppContent = () => {
             {renderPage()}
           </div>
         </main>
+        <MobileBottomNav />
       </div>
 
       {/* Floating Toast Notification */}
