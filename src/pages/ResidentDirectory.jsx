@@ -38,9 +38,9 @@ export const ResidentDirectory = () => {
   const [typeFilter, setTypeFilter] = useState('All');
   const [viewMode, setViewMode] = useState('tower-floor-flat'); // 'tower-floor-flat' or 'list'
   
-  // Complex & Tower / Floor selectors
-  const [selectedComplex, setSelectedComplex] = useState('Golden Apartment');
-  const [selectedTower, setSelectedTower] = useState('Golden Tower 1');
+  // Complex & Tower / Floor selectors (hydrated from live database)
+  const [selectedComplex, setSelectedComplex] = useState(selectedApartment || 'All');
+  const [selectedTower, setSelectedTower] = useState('All');
   const [selectedFloor, setSelectedFloor] = useState('All');
   const [occupancyFilter, setOccupancyFilter] = useState('All');
   const [showTowerFloorFilters, setShowTowerFloorFilters] = useState(false);
@@ -118,53 +118,65 @@ export const ResidentDirectory = () => {
     scrollToTop();
   };
 
-  // Tower mapping for Golden Apartment (3 Towers: Golden Tower 1, Golden Tower 2, Golden Tower 3)
-  // Each tower has 30 to 40 floors, and each floor has 6 to 10 flats
-  const allTowers = [
-    { 
-      code: 'Golden Tower 1', 
-      name: 'Golden Tower 1', 
-      complex: 'Golden Apartment', 
-      prefix: 'GT1', 
-      altPrefix: 'A', 
-      floors: 38, 
-      unitsPerFloor: 8, 
-      getUnitsForFloor: (f) => (f >= 35 ? 6 : 8), // 38 floors, 6 to 8 flats per floor
-      isPresident: true, 
-      leadershipTag: 'President Sujana', 
-      color: '#F59E0B' 
-    },
-    { 
-      code: 'Golden Tower 2', 
-      name: 'Golden Tower 2', 
-      complex: 'Golden Apartment', 
-      prefix: 'GT2', 
-      altPrefix: 'A', 
-      floors: 35, 
-      unitsPerFloor: 8, 
-      getUnitsForFloor: (f) => (f >= 32 ? 6 : 8), // 35 floors, 6 to 8 flats per floor
-      isVP: true, 
-      leadershipTag: 'VP Kavaya', 
-      color: '#EAB308' 
-    },
-    { 
-      code: 'Golden Tower 3', 
-      name: 'Golden Tower 3', 
-      complex: 'Golden Apartment', 
-      prefix: 'GT3', 
-      altPrefix: 'A', 
-      floors: 32, 
-      unitsPerFloor: 8, 
-      getUnitsForFloor: (f) => (f <= 4 ? 10 : f >= 28 ? 6 : 8), // 32 floors, 6 to 10 flats per floor
-      leadershipTag: 'Service Desk', 
-      color: '#D97706' 
-    }
-  ];
+  // Dynamic tower mapping built strictly from live database properties & residents
+  const allTowers = useMemo(() => {
+    const towerMap = new Map();
+    const colors = ['#2563EB', '#F59E0B', '#10B981', '#8B5CF6'];
+    let colorIdx = 0;
+
+    (apartments || []).forEach((apt) => {
+      const blocks = Array.isArray(apt.blocks) ? apt.blocks : Array.isArray(apt.towers) ? apt.towers : [];
+      blocks.forEach((blk) => {
+        const name = blk.name || blk.blockName || blk.code || 'Block';
+        if (!towerMap.has(name)) {
+          towerMap.set(name, {
+            code: name,
+            name,
+            complex: apt.name || '',
+            prefix: blk.code || blk.prefix || name,
+            altPrefix: blk.code || '',
+            floors: Number(blk.floors || blk.totalFloors || 1),
+            unitsPerFloor: Number(blk.unitsPerFloor || 4),
+            color: colors[colorIdx++ % colors.length]
+          });
+        }
+      });
+    });
+
+    (residents || []).forEach((r) => {
+      const towerName = r.tower || r.blockName || r.apartment || 'Resident Units';
+      if (!towerMap.has(towerName)) {
+        towerMap.set(towerName, {
+          code: towerName,
+          name: towerName,
+          complex: r.apartment || '',
+          prefix: r.blockCode || '',
+          altPrefix: '',
+          floors: 1,
+          unitsPerFloor: 0,
+          color: colors[colorIdx++ % colors.length]
+        });
+      }
+      const entry = towerMap.get(towerName);
+      const flr = Number(r.floor || r.floorNumber || 1);
+      if (flr > entry.floors) entry.floors = flr;
+    });
+
+    return Array.from(towerMap.values());
+  }, [apartments, residents]);
 
   const currentComplexTowers = allTowers;
-  const currentTowerObj = allTowers.find(t => t.code === selectedTower) || allTowers[0];
+  const currentTowerObj = allTowers.find(t => t.code === selectedTower) || allTowers[0] || {
+    code: 'All',
+    name: 'No Towers',
+    complex: '',
+    prefix: '',
+    altPrefix: '',
+    floors: 0,
+    unitsPerFloor: 0
+  };
 
-  // Overall flats count across all towers
+  // Overall flats count across live towers
   const totalFlatsCount = useMemo(() => {
     return allTowers.reduce((sum, tow) => {
       let towerFlats = 0;
@@ -172,37 +184,24 @@ export const ResidentDirectory = () => {
         const units = tow.getUnitsForFloor ? tow.getUnitsForFloor(f) : tow.unitsPerFloor;
         towerFlats += units;
       }
-      return sum + towerFlats;
+      return sum + Math.max(towerFlats, (residents || []).filter(r => (r.tower || r.blockName) === tow.code).length);
     }, 0);
-  }, []);
+  }, [allTowers, residents]);
 
   // Helper to get tower and floor for a resident
   const getResidentLocation = (res) => {
-    let tower = res.tower;
-    if (!tower) {
-      if (res.flat?.startsWith('GT1-') || res.flat === 'A-205' || res.flat === 'A-604' || res.flat === 'GT1-801') {
-        tower = 'Golden Tower 1';
-      } else if (res.flat?.startsWith('GT2-') || res.flat === 'A-803') {
-        tower = 'Golden Tower 2';
-      } else if (res.flat?.startsWith('GT3-') || res.flat === 'A-1001' || res.flat === 'A-402') {
-        tower = 'Golden Tower 3';
-      } else {
-        tower = 'Golden Tower 1';
-      }
-    }
-
-    let floor = res.floor;
-    if (!floor) {
-      const match = res.flat?.match(/[A-Za-z0-9]+-?(\d+)/);
+    const tower = res.tower || res.blockName || res.apartment || currentTowerObj.code || '';
+    let floor = res.floor || res.floorNumber;
+    if (!floor && res.flat) {
+      const match = String(res.flat).match(/(\d+)/);
       if (match) {
         const num = parseInt(match[1], 10);
-        floor = Math.floor(num / 100);
-        if (floor === 0) floor = 1;
+        floor = num >= 100 ? Math.floor(num / 100) : 1;
       } else {
         floor = 1;
       }
     }
-    return { tower, floor };
+    return { tower, floor: floor || 1 };
   };
 
   // Enriched residents list with tower & floor numbers
@@ -600,16 +599,16 @@ export const ResidentDirectory = () => {
               fontSize: '0.875rem'
             }}>
               <Building2 size={16} />
-              <span>Golden Apartment</span>
+              <span>{apartments?.[0]?.name || 'Live Property Directory'}</span>
               <span style={{
                 fontSize: '0.6875rem',
-                backgroundColor: '#FEF3C7',
-                color: '#B45309',
+                backgroundColor: '#DBEAFE',
+                color: '#1E40AF',
                 padding: '1px 6px',
                 borderRadius: '8px',
                 fontWeight: 800
               }}>
-                👑 President Sujana • 3 Towers
+                {allTowers.length} {allTowers.length === 1 ? 'Block' : 'Blocks'} • {residents.length} Residents
               </span>
             </span>
           </div>

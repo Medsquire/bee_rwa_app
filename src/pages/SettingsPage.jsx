@@ -110,27 +110,6 @@ export const SettingsPage = () => {
         </div>
       </div>
 
-      {/* Reset State Section */}
-      <div className="glass-card" style={{ borderLeft: '4px solid var(--warning)' }}>
-        <h3 style={{ fontSize: '1.125rem', fontWeight: 700, marginBottom: '4px' }}>
-          Demo Data Management & Factory Reset
-        </h3>
-        <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
-          Your interaction state (created complaints, approvals, bookings, expenses) is persisted locally in your browser's LocalStorage. Click below anytime to restore the default sample dataset.
-        </p>
-
-        <button 
-          className="btn btn-danger btn-sm"
-          onClick={() => {
-            if (window.confirm('Restore all mock data back to factory default? Any new complaints or registrations created in this session will be reset.')) {
-              resetAllData();
-            }
-          }}
-        >
-          <RefreshCw size={15} /> Reset Demo Data to Default
-        </button>
-      </div>
-
       {/* Technical Architecture Info */}
       <div className="glass-card">
         <h3 style={{ fontSize: '1.125rem', fontWeight: 700, marginBottom: '8px' }}>

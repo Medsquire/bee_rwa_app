@@ -131,55 +131,6 @@ export const UserProfile = () => {
           </div>
         </div>
       </div>
-
-      {/* Quick Demo Switcher Section */}
-      <div className="glass-card">
-        <h3 style={{ fontSize: '1.125rem', fontWeight: 700, marginBottom: '4px' }}>
-          Evaluate as Another Role
-        </h3>
-       
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-          {Object.entries(roles || {}).map(([k, r]) => {
-            const isCurrent = currentRoleKey === k;
-            return (
-              <div
-                key={k}
-                onClick={() => switchRole(k)}
-                style={{
-                  padding: '14px',
-                  borderRadius: 'var(--radius-md)',
-                  border: isCurrent ? '2px solid var(--electric-blue)' : '1px solid var(--border-color)',
-                  backgroundColor: isCurrent ? 'rgba(59, 130, 246, 0.08)' : 'var(--bg-elevated)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px'
-                }}
-              >
-                <div style={{
-                  width: '34px',
-                  height: '34px',
-                  borderRadius: '50%',
-                  backgroundColor: 'var(--electric-blue)',
-                  color: '#FFFFFF',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 800,
-                  fontSize: '0.75rem'
-                }}>
-                  {r?.avatar || (r?.name || 'U').slice(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.875rem' }}>{(r?.name || 'User').split(' ')[0]}</div>
-                  <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)' }}>{(r?.roleTitle || r?.role || '').split(' ')[0]}</div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
     </div>
   );
 };
