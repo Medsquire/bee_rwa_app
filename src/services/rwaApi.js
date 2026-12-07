@@ -171,12 +171,22 @@ export const rwaApi = {
   setStoredUser,
 
   // ── Auth ─────────────────────────────────────────────────────────────────
-  async login(email, password) {
-    const payload = await restFetch('/api/v1/auth/login', {
-      method: 'POST',
-      body: { email, password },
-      auth: false
-    });
+  async login(identifier, password) {
+    const isPhone = /^\d{10}$/.test(identifier);
+    const body = isPhone ? { phone: identifier, password } : { email: identifier, password };
+    let payload;
+    try {
+      payload = await restFetch('/api/v1/auth/login', {
+        method: 'POST',
+        body,
+        auth: false
+      });
+    } catch (err) {
+      if (err?.status === 401) {
+        throw new Error('Incorrect email or password');
+      }
+      throw err;
+    }
     const data = payload?.data ?? payload ?? {};
     const accessToken = data.accessToken || data.token;
     if (!accessToken) throw new Error('No access token returned from login.');

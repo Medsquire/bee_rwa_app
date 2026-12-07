@@ -140,7 +140,7 @@ export const UserProfile = () => {
        
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-          {Object.entries(roles).map(([k, r]) => {
+          {Object.entries(roles || {}).map(([k, r]) => {
             const isCurrent = currentRoleKey === k;
             return (
               <div
@@ -169,11 +169,11 @@ export const UserProfile = () => {
                   fontWeight: 800,
                   fontSize: '0.75rem'
                 }}>
-                  {r.avatar}
+                  {r?.avatar || (r?.name || 'U').slice(0, 2).toUpperCase()}
                 </div>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.875rem' }}>{r.name.split(' ')[0]}</div>
-                  <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)' }}>{r.roleTitle.split(' ')[0]}</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.875rem' }}>{(r?.name || 'User').split(' ')[0]}</div>
+                  <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)' }}>{(r?.roleTitle || r?.role || '').split(' ')[0]}</div>
                 </div>
               </div>
             );

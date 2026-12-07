@@ -34,16 +34,28 @@ export const LoginPage = () => {
     e.preventDefault();
     setError('');
 
-    if (!username.trim() || !password.trim()) {
-      setError('Please enter both email and password.');
+    const identifier = username.trim();
+    if (!identifier || !password.trim()) {
+      setError('Please enter both email/phone number and password.');
+      return;
+    }
+
+    const isDigitsOnly = /^\d+$/.test(identifier);
+    if (isDigitsOnly) {
+      if (!/^\d{10}$/.test(identifier)) {
+        setError('Please enter a valid 10-digit phone number.');
+        return;
+      }
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+      setError('Please enter a valid email address or 10-digit phone number.');
       return;
     }
 
     setIsLoading(true);
-    const res = await login(username.trim(), password);
+    const res = await login(identifier, password);
     setIsLoading(false);
     if (!res.success) {
-      setError(res.error || 'Invalid credentials.');
+      setError(res.error || 'Incorrect email or password');
     }
   };
 
@@ -141,17 +153,17 @@ export const LoginPage = () => {
 
         {/* Login Form */}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '13px' }}>
-          {/* Username input */}
+          {/* Email or Phone input */}
           <div>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'rgba(255, 255, 255, 0.9)', marginBottom: '5px' }}>
-              Email Address
+              Email or Phone Number
             </label>
             <div style={{ position: 'relative' }}>
               <User size={15} strokeWidth={1.5} style={{ position: 'absolute', left: '12px', top: '11px', color: 'rgba(255, 255, 255, 0.45)' }} />
               <input
-                type="email"
-                className="form-control"
-                placeholder="email@beeproperty.org"
+                type="text"
+                className="form-control login-input"
+                placeholder="Email or 10-digit phone number"
                 value={username}
                 onChange={e => { setUsername(e.target.value); setError(''); }}
                 style={{
@@ -177,7 +189,7 @@ export const LoginPage = () => {
               <Lock size={15} strokeWidth={1.5} style={{ position: 'absolute', left: '12px', top: '11px', color: 'rgba(255, 255, 255, 0.45)' }} />
               <input
                 type={showPassword ? 'text' : 'password'}
-                className="form-control"
+                className="form-control login-input"
                 placeholder="Enter password"
                 value={password}
                 onChange={e => { setPassword(e.target.value); setError(''); }}

@@ -33,7 +33,8 @@ export const RegistrationApprovals = () => {
   const [approvalNotes, setApprovalNotes] = useState('');
 
   // Filter requests
-  const filteredRequests = registrationRequests.filter(req => {
+  const safeRequests = Array.isArray(registrationRequests) ? registrationRequests : [];
+  const filteredRequests = safeRequests.filter(req => {
     const matchesApt = selectedApartment === 'All' || 
       req.apartment === selectedApartment ||
       (selectedApartment === 'Golden Apartment' && (
@@ -42,17 +43,18 @@ export const RegistrationApprovals = () => {
         req.apartment?.toLowerCase().includes('golden')
       ));
     const matchesFilter = activeFilter === 'All' || req.status === activeFilter;
+    const q = searchTerm.toLowerCase();
     const matchesSearch = 
-      req.applicantName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      req.flatNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      req.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      req.phone.includes(searchTerm);
+      (req.applicantName || '').toLowerCase().includes(q) ||
+      (req.flatNumber || '').toLowerCase().includes(q) ||
+      (req.id || '').toLowerCase().includes(q) ||
+      (req.phone || '').includes(searchTerm);
     return matchesApt && matchesFilter && matchesSearch;
   });
 
-  const pendingCount = registrationRequests.filter(r => r.status === 'Pending').length;
-  const approvedCount = registrationRequests.filter(r => r.status === 'Approved').length;
-  const rejectedCount = registrationRequests.filter(r => r.status === 'Rejected').length;
+  const pendingCount = safeRequests.filter(r => r.status === 'Pending').length;
+  const approvedCount = safeRequests.filter(r => r.status === 'Approved').length;
+  const rejectedCount = safeRequests.filter(r => r.status === 'Rejected').length;
 
   const handleApprove = (req) => {
     approveRequest(req.id, approvalNotes || 'Approved by President upon document audit.');
