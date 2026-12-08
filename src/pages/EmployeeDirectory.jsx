@@ -13,49 +13,101 @@ import {
   User
 } from 'lucide-react';
 
+const RWA_ROLES = [
+  'President',
+  'Vice President',
+  'General Secretary',
+  'Joint Secretary',
+  'Treasurer',
+  'Joint Treasurer',
+  'Executive Committee Member',
+  'Managing Committee Member',
+  'Committee Member',
+  'Cultural Secretary',
+  'Sports Secretary',
+  'Maintenance Secretary',
+  "Women's Representative",
+  'Senior Advisor',
+  'Legal Advisor'
+];
+
 // Exact Palette from user reference image
 const ROLE_THEME = {
-  president: {
-    color: '#1E2D4A', // Deep Navy Blue
-    roleTitle: 'President'
-  },
-  'vice president': {
-    color: '#5B739E', // Slate / Steel Blue
-    roleTitle: 'Vice President'
-  },
-  vice_president: {
-    color: '#5B739E',
-    roleTitle: 'Vice President'
-  },
-  executive: {
-    color: '#649E8D', // Sage Green / Teal
-    roleTitle: 'Executive'
-  },
-  exicutive: {
-    color: '#649E8D',
-    roleTitle: 'Executive'
-  },
-  secretary: {
-    color: '#7C78B8', // Soft Indigo / Lavender
-    roleTitle: 'Secretary'
-  },
-  treasurer: {
-    color: '#ECA257', // Warm Peach / Amber
-    roleTitle: 'Treasurer'
-  }
+  president: { color: '#1E2D4A', roleTitle: 'President' },
+  'vice president': { color: '#5B739E', roleTitle: 'Vice President' },
+  vice_president: { color: '#5B739E', roleTitle: 'Vice President' },
+  'general secretary': { color: '#7C78B8', roleTitle: 'General Secretary' },
+  secretary: { color: '#7C78B8', roleTitle: 'General Secretary' },
+  'joint secretary': { color: '#6366F1', roleTitle: 'Joint Secretary' },
+  treasurer: { color: '#ECA257', roleTitle: 'Treasurer' },
+  'joint treasurer': { color: '#D97706', roleTitle: 'Joint Treasurer' },
+  'executive committee member': { color: '#649E8D', roleTitle: 'Executive Committee Member' },
+  executive: { color: '#649E8D', roleTitle: 'Executive Committee Member' },
+  'managing committee member': { color: '#0D9488', roleTitle: 'Managing Committee Member' },
+  'committee member': { color: '#0891B2', roleTitle: 'Committee Member' },
+  'cultural secretary': { color: '#EC4899', roleTitle: 'Cultural Secretary' },
+  'sports secretary': { color: '#2563EB', roleTitle: 'Sports Secretary' },
+  'maintenance secretary': { color: '#EA580C', roleTitle: 'Maintenance Secretary' },
+  "women's representative": { color: '#9333EA', roleTitle: "Women's Representative" },
+  'senior advisor': { color: '#475569', roleTitle: 'Senior Advisor' },
+  'legal advisor': { color: '#334155', roleTitle: 'Legal Advisor' }
+};
+
+const getRoleHierarchyRank = (roleStr = '') => {
+  const r = roleStr.trim().toLowerCase();
+  if (r === 'president' || r === 'rwa_president' || r === 'rwa president') return 1;
+  if (r === 'vice president' || r === 'vice_president' || r === 'vice-president') return 2;
+  if (r === 'general secretary' || r === 'secretary') return 3;
+  if (r === 'joint secretary') return 4;
+  if (r === 'treasurer') return 5;
+  if (r === 'joint treasurer') return 6;
+  if (r === 'executive committee member' || r === 'executive') return 7;
+  if (r === 'managing committee member') return 8;
+  if (r === 'committee member') return 9;
+  if (r === 'cultural secretary') return 10;
+  if (r === 'sports secretary') return 11;
+  if (r === 'maintenance secretary') return 12;
+  if (r.includes('women')) return 13;
+  if (r === 'senior advisor') return 14;
+  if (r === 'legal advisor') return 15;
+  return 99;
 };
 
 const getRoleTheme = (roleStr = '') => {
   const normalized = roleStr.trim().toLowerCase();
-  return ROLE_THEME[normalized] || {
+  if (ROLE_THEME[normalized]) return ROLE_THEME[normalized];
+  if (normalized.includes('president') && !normalized.includes('vice')) {
+    return { color: '#1E2D4A', roleTitle: roleStr || 'President' };
+  }
+  if (normalized.includes('vice president') || normalized.includes('vice_president')) {
+    return { color: '#5B739E', roleTitle: roleStr || 'Vice President' };
+  }
+  if (normalized.includes('secretary')) {
+    return { color: '#7C78B8', roleTitle: roleStr || 'Secretary' };
+  }
+  if (normalized.includes('treasurer')) {
+    return { color: '#ECA257', roleTitle: roleStr || 'Treasurer' };
+  }
+  if (normalized.includes('executive') || normalized.includes('society') || normalized.includes('community')) {
+    return { color: '#649E8D', roleTitle: roleStr || 'Executive' };
+  }
+  if (normalized.includes('manager') || normalized.includes('admin')) {
+    return { color: '#2563EB', roleTitle: roleStr };
+  }
+  if (normalized.includes('supervisor') || normalized.includes('lead') || normalized.includes('head')) {
+    return { color: '#0891B2', roleTitle: roleStr };
+  }
+  return {
     color: '#475569',
-    roleTitle: roleStr
+    roleTitle: roleStr || 'Member'
   };
 };
 
 export const UsersDirectory = () => {
   const {
     councilUsers = [],
+    apartments = [],
+    selectedApartment,
     addCouncilUser,
     updateCouncilUser,
     deleteCouncilUser,
@@ -63,6 +115,7 @@ export const UsersDirectory = () => {
   } = useRwa();
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedAptTab, setSelectedAptTab] = useState('Golden Apartment');
   const [copiedId, setCopiedId] = useState(null);
 
   // Modal States
@@ -72,60 +125,60 @@ export const UsersDirectory = () => {
   // New User Form State
   const [newUser, setNewUser] = useState({
     name: '',
-    role: 'Executive',
+    role: 'Executive Committee Member',
     phone: '',
     email: '',
     image: '',
-    tower: 'Golden Tower 1',
-    flat: 'GT1-101',
-    term: '2025 - 2027'
+    tower: 'Golden Apartment',
+    flat: 'T1-101',
+    term: '2026 - 2028'
   });
 
-  // Filtered users based on search
-  const filteredUsers = useMemo(() => {
-    return [...councilUsers].filter((u) => {
-      const term = searchTerm.toLowerCase();
-      return (
-        !searchTerm ||
-        u.name.toLowerCase().includes(term) ||
-        u.role.toLowerCase().includes(term) ||
-        u.phone.toLowerCase().includes(term) ||
-        u.email.toLowerCase().includes(term)
-      );
-    });
-  }, [councilUsers, searchTerm]);
+  const apartmentTabs = useMemo(() => {
+    const names = apartments.map((a) => a.name).filter(Boolean);
+    return names.length > 0 ? names : ['Golden Apartment', 'Silver Apartment', 'Platinum Apartment'];
+  }, [apartments]);
 
-  // Extract tiers: President (Tier 1), Vice President (Tier 2), Executive/Secretary/Treasurer (Tier 3)
+  // Filtered users based on apartment tab & search, sorted in hierarchy order from President onwards
+  const filteredUsers = useMemo(() => {
+    return [...councilUsers]
+      .filter((u) => {
+        const matchesApt = selectedAptTab === 'All' || !u.tower || u.tower === selectedAptTab;
+        const term = searchTerm.toLowerCase();
+        const matchesSearch =
+          !searchTerm ||
+          (u.name || '').toLowerCase().includes(term) ||
+          (u.role || '').toLowerCase().includes(term) ||
+          (u.phone || '').toLowerCase().includes(term) ||
+          (u.email || '').toLowerCase().includes(term);
+        return matchesApt && matchesSearch;
+      })
+      .sort((a, b) => getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role));
+  }, [councilUsers, selectedAptTab, searchTerm]);
+
+  // Extract tiers: President (1), Vice President (2), General Secretary (3), Joint Secretary (4), Treasurer (5)
   const president = useMemo(
-    () => filteredUsers.find((u) => u.role.trim().toLowerCase() === 'president'),
+    () => filteredUsers.find((u) => getRoleHierarchyRank(u.role) === 1),
     [filteredUsers]
   );
 
   const vicePresident = useMemo(
-    () =>
-      filteredUsers.find((u) => {
-        const r = u.role.trim().toLowerCase();
-        return r === 'vice president' || r === 'vice_president';
-      }),
+    () => filteredUsers.find((u) => getRoleHierarchyRank(u.role) === 2),
     [filteredUsers]
   );
 
   const executive = useMemo(
-    () =>
-      filteredUsers.find((u) => {
-        const r = u.role.trim().toLowerCase();
-        return r === 'executive' || r === 'exicutive';
-      }),
+    () => filteredUsers.find((u) => getRoleHierarchyRank(u.role) === 3),
     [filteredUsers]
   );
 
   const secretary = useMemo(
-    () => filteredUsers.find((u) => u.role.trim().toLowerCase() === 'secretary'),
+    () => filteredUsers.find((u) => getRoleHierarchyRank(u.role) === 4),
     [filteredUsers]
   );
 
   const treasurer = useMemo(
-    () => filteredUsers.find((u) => u.role.trim().toLowerCase() === 'treasurer'),
+    () => filteredUsers.find((u) => getRoleHierarchyRank(u.role) === 5),
     [filteredUsers]
   );
 
@@ -247,24 +300,38 @@ export const UsersDirectory = () => {
             <div className="exact-tree-name">{user.name}</div>
 
             {/* Phone */}
-            <a
-              href={`tel:${user.phone.replace(/\s+/g, '')}`}
-              className="exact-tree-contact"
-              title="Click to call"
-            >
-              <Phone size={13} style={{ color: '#94A3B8', flexShrink: 0 }} />
-              <span>{user.phone}</span>
-            </a>
+            {user.phone ? (
+              <a
+                href={`tel:${user.phone.replace(/\s+/g, '')}`}
+                className="exact-tree-contact"
+                title="Click to call"
+              >
+                <Phone size={13} style={{ color: '#94A3B8', flexShrink: 0 }} />
+                <span>{user.phone}</span>
+              </a>
+            ) : (
+              <div className="exact-tree-contact">
+                <Phone size={13} style={{ color: '#94A3B8', flexShrink: 0 }} />
+                <span>-</span>
+              </div>
+            )}
 
             {/* Email */}
-            <a
-              href={`mailto:${user.email}`}
-              className="exact-tree-contact"
-              title="Click to email"
-            >
-              <Mail size={13} style={{ color: '#94A3B8', flexShrink: 0 }} />
-              <span>{user.email}</span>
-            </a>
+            {user.email ? (
+              <a
+                href={`mailto:${user.email}`}
+                className="exact-tree-contact"
+                title="Click to email"
+              >
+                <Mail size={13} style={{ color: '#94A3B8', flexShrink: 0 }} />
+                <span>{user.email}</span>
+              </a>
+            ) : (
+              <div className="exact-tree-contact">
+                <Mail size={13} style={{ color: '#94A3B8', flexShrink: 0 }} />
+                <span>-</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -351,6 +418,26 @@ export const UsersDirectory = () => {
           />
         </div>
 
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {apartmentTabs.map((aptName) => (
+            <button
+              key={aptName}
+              type="button"
+              onClick={() => setSelectedAptTab(aptName)}
+              className={`btn btn-sm ${selectedAptTab === aptName ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              {aptName}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setSelectedAptTab('All')}
+            className={`btn btn-sm ${selectedAptTab === 'All' ? 'btn-primary' : 'btn-secondary'}`}
+          >
+            All Apartments
+          </button>
+        </div>
+
         <button
           className="btn btn-primary btn-sm"
           onClick={() => setIsAddModalOpen(true)}
@@ -411,8 +498,8 @@ export const UsersDirectory = () => {
             </div>
           )}
 
-          {/* CONNECTOR 2: Branching Arrow Lines from Vice President to Executive, Secretary, Treasurer */}
-          {vicePresident && (executive || secretary || treasurer) && (
+          {/* CONNECTOR 2: Branching Arrow Lines from Vice President (or President) to Executive, Secretary, Treasurer */}
+          {(vicePresident || president) && (executive || secretary || treasurer) && (
             <div
               style={{
                 width: '100%',
@@ -512,11 +599,9 @@ export const UsersDirectory = () => {
               value={newUser.role}
               onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
             >
-              <option value="President">President</option>
-              <option value="Vice President">Vice President</option>
-              <option value="Executive">Executive</option>
-              <option value="Secretary">Secretary</option>
-              <option value="Treasurer">Treasurer</option>
+              {RWA_ROLES.map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
             </select>
           </div>
 
@@ -600,11 +685,9 @@ export const UsersDirectory = () => {
                 value={editingUser.role}
                 onChange={(e) => setEditingUser({ ...editingUser, role: e.target.value })}
               >
-                <option value="President">President</option>
-                <option value="Vice President">Vice President</option>
-                <option value="Executive">Executive</option>
-                <option value="Secretary">Secretary</option>
-                <option value="Treasurer">Treasurer</option>
+                {RWA_ROLES.map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
               </select>
             </div>
 

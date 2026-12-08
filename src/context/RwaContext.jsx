@@ -86,7 +86,8 @@ export const RwaProvider = ({ children }) => {
         duesRes,
         financeRes,
         registrationsRes,
-        governanceRes
+        governanceRes,
+        portalUsersRes
       ] = await Promise.allSettled([
         rwaApi.getProperties(),
         rwaApi.getServiceRequests(),
@@ -100,7 +101,8 @@ export const RwaProvider = ({ children }) => {
         rwaApi.getMaintenanceDues(),
         rwaApi.getFinanceSummary(),
         rwaApi.getRegistrationRequests(),
-        rwaApi.getGovernanceMembers()
+        rwaApi.getGovernanceMembers(),
+        rwaApi.getPortalUsers()
       ]);
 
       if (propsRes.status === 'fulfilled' && Array.isArray(propsRes.value)) {
@@ -123,9 +125,18 @@ export const RwaProvider = ({ children }) => {
           REJECTED: 'Rejected',
           CANCELLED: 'Cancelled'
         };
-        const normalizedComplaints = (complaintsRes.value || []).map((sr) => {
+        const visibleRequests = (complaintsRes.value || []).filter((sr) => {
+          const sourceApp = String(sr.source?.application || '').toUpperCase();
+          if (sourceApp === 'RESIDENCE') {
+            const scope = String(sr.property?.complaintScope || '').toLowerCase();
+            return scope.includes('common') || Boolean(sr.approval?.required) || sr.status === 'PENDING_APPROVAL';
+          }
+          return true;
+        });
+        const normalizedComplaints = visibleRequests.map((sr) => {
           const rawStatus = sr.status || 'PENDING';
           const mappedStatus = srStatusMap[rawStatus] || rawStatus;
+          const sourceApp = String(sr.source?.application || '').toUpperCase();
           return {
             ...sr,
             id: sr.publicId || sr.id || sr._id,
@@ -136,11 +147,11 @@ export const RwaProvider = ({ children }) => {
             floor: sr.property?.floor || sr.floor || '',
             location: sr.property?.placeName || sr.property?.flatNumber || sr.location || 'Common Area',
             complaintScope: sr.property?.complaintScope || sr.complaintScope || 'Common Area',
-            submittedBy: sr.requester?.name || sr.submittedBy || 'Resident',
+            submittedBy: sr.requester?.name || sr.submittedBy || (sourceApp === 'RWA' ? 'RWA Member' : 'Resident'),
             priority: sr.priority === 'URGENT' ? 'Urgent' : sr.priority === 'HIGH' ? 'High' : (sr.priority || 'Normal'),
             status: mappedStatus,
             requiresApproval: rawStatus === 'PENDING_APPROVAL' || Boolean(sr.approval?.required),
-            approvedByRwa: !['PENDING', 'PENDING_APPROVAL', 'REJECTED'].includes(rawStatus),
+            approvedByRwa: ['APPROVED', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD', 'RESOLVED', 'CLOSED'].includes(rawStatus),
             createdAt: sr.createdAt || ''
           };
         });
@@ -189,17 +200,113 @@ export const RwaProvider = ({ children }) => {
       if (registrationsRes.status === 'fulfilled' && Array.isArray(registrationsRes.value)) {
         setRegistrationRequests(registrationsRes.value);
       }
-      if (governanceRes.status === 'fulfilled' && Array.isArray(governanceRes.value)) {
-        setCouncilUsers(governanceRes.value.map((g) => ({
-          ...g,
-          name: g.name || '',
-          role: g.role || 'Executive',
-          phone: g.phone || '',
-          email: g.email || '',
-          tower: g.propertyName || g.blockCode || '',
-          flat: g.office || ''
-        })));
+      const getRoleHierarchyRank = (roleStr = '') => {
+        const r = roleStr.trim().toLowerCase();
+        if (r === 'president' || r === 'rwa_president' || r === 'rwa president') return 1;
+        if (r === 'vice president' || r === 'vice_president' || r === 'vice-president') return 2;
+        if (r === 'general secretary' || r === 'secretary') return 3;
+        if (r === 'joint secretary') return 4;
+        if (r === 'treasurer') return 5;
+        if (r === 'joint treasurer') return 6;
+        if (r === 'executive committee member' || r === 'executive') return 7;
+        if (r === 'managing committee member') return 8;
+        if (r === 'committee member') return 9;
+        if (r === 'cultural secretary') return 10;
+        if (r === 'sports secretary') return 11;
+        if (r === 'maintenance secretary') return 12;
+        if (r.includes('women')) return 13;
+        if (r === 'senior advisor') return 14;
+        if (r === 'legal advisor') return 15;
+        return 99;
+      };
+
+      const rawMembers = [];
+      if (propsRes.status === 'fulfilled' && Array.isArray(propsRes.value)) {
+        const rwaDetailsList = await Promise.allSettled(
+          propsRes.value.map((p) => rwaApi.getPropertyRwa(p.id))
+        );
+        rwaDetailsList.forEach((res, idx) => {
+          if (res.status !== 'fulfilled' || !res.value) return;
+          const rwa = res.value;
+          const propName = propsRes.value[idx]?.name || rwa.name || '';
+          if (Array.isArray(rwa.committee) && rwa.committee.length > 0) {
+            rwa.committee.forEach((cm) => {
+              rawMembers.push({
+                id: `rwa-cm-${rwa.id || idx}-${cm.id || cm.email || cm.name}`,
+                name: cm.name || '',
+                role: cm.role || 'Committee Member',
+                phone: cm.phone || '',
+                email: cm.email || '',
+                tower: propName,
+                flat: cm.flat || ''
+              });
+            });
+          } else {
+            if (rwa.president) {
+              rawMembers.push({
+                id: `rwa-pres-${rwa.id || idx}`,
+                name: rwa.president,
+                role: 'President',
+                phone: rwa.contactPhone || '',
+                email: rwa.contactEmail || '',
+                tower: propName,
+                flat: 'RWA Office'
+              });
+            }
+            if (rwa.secretary) {
+              rawMembers.push({
+                id: `rwa-sec-${rwa.id || idx}`,
+                name: rwa.secretary,
+                role: 'General Secretary',
+                phone: rwa.contactPhone || '',
+                email: rwa.contactEmail || '',
+                tower: propName,
+                flat: 'RWA Office'
+              });
+            }
+            if (rwa.treasurer) {
+              rawMembers.push({
+                id: `rwa-tres-${rwa.id || idx}`,
+                name: rwa.treasurer,
+                role: 'Treasurer',
+                phone: rwa.contactPhone || '',
+                email: rwa.contactEmail || '',
+                tower: propName,
+                flat: 'RWA Office'
+              });
+            }
+          }
+        });
       }
+
+      if (rawMembers.length === 0 && portalUsersRes?.status === 'fulfilled' && Array.isArray(portalUsersRes.value)) {
+        portalUsersRes.value.forEach((u) => {
+          const titleParts = (u.role || '').split(' - ');
+          rawMembers.push({
+            ...u,
+            id: `user-${u.id || u.email || u.name}`,
+            name: u.name || '',
+            role: titleParts.length > 1 ? titleParts[1] : (u.role || 'Committee Member'),
+            phone: u.phone || '',
+            email: u.email || '',
+            tower: titleParts.length > 1 ? titleParts[0] : '',
+            flat: ''
+          });
+        });
+      }
+
+      const seenKeys = new Set();
+      const mergedCouncilUsers = rawMembers
+        .filter((m) => m.name && m.name.trim())
+        .sort((a, b) => getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role))
+        .filter((m) => {
+          const key = `${(m.tower || '').toLowerCase()}|${(m.email || m.name).toLowerCase()}|${(m.role || '').toLowerCase()}`;
+          if (seenKeys.has(key)) return false;
+          seenKeys.add(key);
+          return true;
+        });
+
+      setCouncilUsers(mergedCouncilUsers);
     } catch (err) {
       showToast(err?.message || 'Failed to load workspace data.', 'error');
     } finally {
@@ -254,7 +361,7 @@ export const RwaProvider = ({ children }) => {
     try {
       const result = await rwaApi.createComplaint(complaintData);
       await loadLiveData();
-      showToast('Complaint submitted successfully.');
+      showToast('Complaint approved and sent directly to Agency.');
       return { success: true, data: result };
     } catch (err) {
       showToast(err?.message || 'Failed to submit complaint.', 'error');

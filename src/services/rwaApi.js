@@ -92,7 +92,13 @@ async function restFetch(path, options = {}, _retried = false) {
   if (!REST_API_BASE) throw new Error('REST API base URL is not configured.');
   const { method = 'GET', body, headers = {}, auth = true } = options;
 
-  const reqHeaders = { ...headers };
+  const storedUser = getStoredUser();
+  const reqHeaders = {
+    'x-client-id': 'rwa-api-client',
+    'x-client-secret': 'rwa_secret_2026',
+    ...(storedUser?.role ? { 'x-user-role': storedUser.role } : {}),
+    ...headers
+  };
   let reqBody = body;
   if (body !== undefined && body !== null && !(body instanceof FormData)) {
     reqHeaders['Content-Type'] = 'application/json';
@@ -109,7 +115,7 @@ async function restFetch(path, options = {}, _retried = false) {
     ...(reqBody !== undefined ? { body: reqBody } : {})
   });
 
-  if (res.status === 401 && auth && !_retried) {
+  if (res.status === 401 && auth && !_retried && getRefreshToken()) {
     await attemptRefresh();
     return restFetch(path, options, true);
   }
@@ -176,13 +182,11 @@ export const rwaApi = {
 
   // ── Auth (SQL Web API /api/Auth/*) ───────────────────────────────────────
   async login(identifier, password) {
-    const isPhone = /^\d{10}$/.test(identifier);
-    const body = isPhone ? { phone: identifier, password } : { email: identifier, password };
     let payload;
     try {
       payload = await webFetch('/api/Auth/login', {
         method: 'POST',
-        body,
+        body: { username: identifier, password },
         auth: false
       });
     } catch (err) {
@@ -226,13 +230,35 @@ export const rwaApi = {
 
   async createComplaint(body) {
     const idKey = genIdempotencyKey('rwa-complaint');
+    const sourceRequestId = body.sourceRequestId || `RWA-CMP-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const locationObj = typeof body.location === 'string'
+      ? {
+          towerName: body.tower || body.apartment || '',
+          placeName: body.location,
+          description: body.location
+        }
+      : (body.location || {});
+
+    const storedUser = getStoredUser();
+    const requestBody = {
+      sourceRequestId,
+      apartmentName: body.apartmentName || body.apartment || '',
+      location: locationObj,
+      category: body.category,
+      title: body.title,
+      description: body.description,
+      priority: body.priority || 'Normal',
+      complaintScope: body.complaintScope || (body.apartment === 'Common Area' ? 'Common Area' : 'Tower'),
+      submittedById: String(body.submittedById || storedUser?.userId || storedUser?.id || 'RWA-PORTAL'),
+      submittedByRole: body.submittedByRole || storedUser?.role || 'RWA_PRESIDENT'
+    };
+
     const payload = await restFetch('/api/v1/integrations/rwa/complaints', {
       method: 'POST',
       headers: {
-        'x-client-id': 'rwa-api-client',
         'Idempotency-Key': idKey
       },
-      body
+      body: requestBody
     });
     return payload?.data ?? payload;
   },
@@ -431,6 +457,12 @@ export const rwaApi = {
   async deleteGovernanceMember(memberId) {
     const payload = await webFetch(`/api/Agency/governance/${encodeURIComponent(memberId)}`, { method: 'DELETE' });
     return payload?.data ?? payload;
+  },
+
+  async getPortalUsers() {
+    const payload = await webFetch('/api/Portal/users');
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
   },
 
   // ── File Upload ───────────────────────────────────────────────────────────

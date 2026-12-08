@@ -454,7 +454,9 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
 
   if (!complaint) return null;
 
-  const isManagement = ['president', 'vice_president', 'admin'].includes(currentRoleKey);
+  const normalizedRole = (currentRoleKey || '').toLowerCase();
+  const isManagement = normalizedRole.includes('president') || normalizedRole.includes('admin') || normalizedRole.startsWith('rwa_');
+  const canApprove = ['rwa_president', 'president', 'rwa_vice_president', 'vice_president', 'vice president'].includes(normalizedRole);
   const isCommonArea = complaint.complaintScope === 'Common Area' || !complaint.complaintScope;
   const isAwaitingRwaApproval = complaint.status === 'Pending Approval' || complaint.requiresApproval;
 
@@ -693,18 +695,27 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
     onClose();
   };
 
-  const handleDirectDispatch = () => {
+  const handleDirectDispatch = async () => {
     const chosenTech = selectedTech !== 'Unassigned' ? selectedTech : 'Sanjay Kumar (Otis AMC Lead Engineer)';
-    const note = timelineNote.trim() || `Directly sent to Agency App by RWA User (${currentUser?.name || 'Office'}) with zero approvals.`;
-    
+    const note = timelineNote.trim() || `Approved by ${currentUser?.name || 'RWA President / VP'} & moved to Agency.`;
+
     setIsApprovedLocally(true);
     setSelectedStatus('Approved');
 
     if (sendDirectlyToAgentApp) {
-      sendDirectlyToAgentApp(complaint.id, chosenTech, note);
+      await sendDirectlyToAgentApp(complaint.id, chosenTech, note);
     } else {
-      updateComplaintStatus(complaint.id, 'Approved', note);
+      await updateComplaintStatus(complaint.id, 'Approved', note);
     }
+    onClose();
+  };
+
+  const handleApproveComplaint = async () => {
+    const note = timelineNote.trim() || `Approved by ${currentUser?.name || 'RWA President / VP'} & sent to Agency.`;
+    setIsApprovedLocally(true);
+    setSelectedStatus('Approved');
+    await updateComplaintStatus(complaint.id, 'Approved', note);
+    onClose();
   };
 
   return (
@@ -1416,28 +1427,57 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
 
           {/* Action Buttons */}
           {isManagement && !isApproved && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', paddingTop: '4px' }}>
-              {/* Send directly to the agency app button */}
-              <button 
-                type="button"
-                className="btn btn-primary"
-                onClick={handleDirectDispatch}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
-              >
-                <Smartphone size={15} />
-                <span>Send Directly to the Agency App</span>
-              </button>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', paddingTop: '8px', borderTop: '1px solid var(--border-color)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                {canApprove && (
+                  <button
+                    type="button"
+                    className="btn btn-success"
+                    onClick={handleApproveComplaint}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontWeight: 700,
+                      backgroundColor: '#16A34A',
+                      color: '#FFFFFF',
+                      border: 'none'
+                    }}
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>Approved</span>
+                  </button>
+                )}
 
-              {/* Save Work Order Updates button (only available before agency dispatch) */}
-              <button 
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleSave}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
-              >
-                <Check size={15} />
-                <span>Save Work Order Updates</span>
-              </button>
+                {canApprove && (
+                  <button 
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleDirectDispatch}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
+                  >
+                    <Smartphone size={15} />
+                    <span>Send Directly to the Agency App</span>
+                  </button>
+                )}
+
+                {/* Save Work Order Updates button */}
+                <button 
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleSave}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
+                >
+                  <Check size={15} />
+                  <span>Save Work Order Updates</span>
+                </button>
+              </div>
+
+              {!canApprove && (
+                <span style={{ fontSize: '0.75rem', color: '#D97706', fontWeight: 600 }}>
+                  Approval restricted to President & Vice President
+                </span>
+              )}
             </div>
           )}
 

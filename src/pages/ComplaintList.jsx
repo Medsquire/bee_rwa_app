@@ -160,13 +160,15 @@ export const ComplaintList = () => {
   const commonAreaComplaints = complaints.filter(c => getComplaintScope(c) === 'Common Area');
 
   const filteredComplaints = complaints.filter(cmp => {
-    const matchesApt = selectedApartment === 'All' || 
+    const cmpApt = (cmp.apartment || '').toLowerCase();
+    const selApt = (selectedApartment || '').toLowerCase();
+    const matchesApt = !selectedApartment ||
+      selectedApartment === 'All' ||
       cmp.apartment === selectedApartment ||
-      (selectedApartment === 'Golden Apartment' && (
-        cmp.apartment === 'Golden Apartment' ||
-        cmp.apartment?.toLowerCase().includes('tower') ||
-        cmp.apartment?.toLowerCase().includes('golden')
-      ));
+      cmpApt.includes('common') ||
+      cmpApt.includes('tower') ||
+      cmpApt.includes('community') ||
+      (selApt.includes('golden') && cmpApt.includes('golden'));
     const normalizedStatus = getNormalizedComplaintStatus(cmp);
     const matchesStatus = statusFilter === 'All' 
       ? true 
@@ -519,7 +521,7 @@ export const ComplaintList = () => {
                       {/* LOCATION */}
                       <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
                         <div style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {cmp.apartment.split(' ')[0]}
+                          {cmp.apartment || 'Community'}
                         </div>
                         <div style={{ fontSize: '0.675rem', color: 'var(--text-muted)', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {cmp.location}

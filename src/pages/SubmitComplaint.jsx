@@ -25,7 +25,7 @@ export const SubmitComplaint = () => {
     category: 'Lift / Elevator',
     apartment: getInitialApartment(),
     location: '',
-    priority: 'Medium',
+    priority: 'Normal',
     description: '',
     hasAttachment: false,
     attachmentFile: null
@@ -50,6 +50,9 @@ export const SubmitComplaint = () => {
   const validate = () => {
     const errs = {};
     if (!formData.title.trim()) errs.title = 'Complaint Title is required';
+    if (!formData.category) errs.category = 'Category is required';
+    if (!formData.priority) errs.priority = 'Priority is required';
+    if (!formData.apartment) errs.apartment = 'Apartment Complex is required';
     if (!formData.location.trim()) errs.location = 'Specific location / affected area is required';
     if (!formData.description.trim() || formData.description.length < 15) {
       errs.description = 'Please provide detailed description (at least 15 characters)';
@@ -57,7 +60,7 @@ export const SubmitComplaint = () => {
     return errs;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const validationErrs = validate();
     if (Object.keys(validationErrs).length > 0) {
@@ -66,7 +69,7 @@ export const SubmitComplaint = () => {
     }
     setErrors({});
 
-    const newId = submitComplaint({
+    const res = await submitComplaint({
       ...formData,
       tower: formData.apartment.includes('1') ? 'Golden Tower 1' :
              formData.apartment.includes('2') ? 'Golden Tower 2' :
@@ -74,7 +77,11 @@ export const SubmitComplaint = () => {
       hasAttachment: !!formData.attachmentFile || formData.hasAttachment
     });
 
-    setSubmittedId(newId);
+    if (res?.success) {
+      setSubmittedId(res.data?.serviceRequestId || res.data?.sourceRequestId || 'Registered');
+    } else if (res?.error) {
+      setErrors({ submit: res.error });
+    }
   };
 
   if (submittedId) {
@@ -117,7 +124,7 @@ export const SubmitComplaint = () => {
                 category: 'Lift / Elevator',
                 apartment: getInitialApartment(),
                 location: '',
-                priority: 'Medium',
+                priority: 'Normal',
                 description: '',
                 hasAttachment: false,
                 attachmentFile: null
@@ -150,13 +157,14 @@ export const SubmitComplaint = () => {
         <form onSubmit={handleSubmit}>
           {/* Title */}
           <div className="form-group">
-            <label className="form-label required">Complaint Title</label>
+            <label className="form-label">Complaint Title <span className="required">*</span></label>
             <input 
               type="text" 
               placeholder="e.g. Passenger Lift #2 sensor error or Water pressure low in B-Wing" 
               className="form-control"
               value={formData.title}
               onChange={e => setFormData({ ...formData, title: e.target.value })}
+              required
             />
             {errors.title && <div className="form-error">{errors.title}</div>}
           </div>
@@ -164,57 +172,62 @@ export const SubmitComplaint = () => {
           {/* Category & Priority */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
             <div className="form-group">
-              <label className="form-label required">Category</label>
+              <label className="form-label">Category <span className="required">*</span></label>
               <select 
                 className="form-control"
                 value={formData.category}
                 onChange={e => setFormData({ ...formData, category: e.target.value })}
+                required
               >
                 {categories.map(cat => (
                   <option key={cat} value={cat}>{cat}</option>
                 ))}
               </select>
+              {errors.category && <div className="form-error">{errors.category}</div>}
             </div>
 
             <div className="form-group">
-              <label className="form-label required">Severity / Priority</label>
+              <label className="form-label">Priority</label>
               <select 
                 className="form-control"
                 value={formData.priority}
                 onChange={e => setFormData({ ...formData, priority: e.target.value })}
               >
-                <option value="Urgent">🚨 Urgent (Immediate safety or outage hazard)</option>
-                <option value="High">⚠️ High (Significant disruption to residents)</option>
-                <option value="Medium">⚡ Medium (Standard maintenance repair)</option>
-                <option value="Low">🌱 Low (Cosmetic, non-critical enhancement)</option>
+                <option value="Normal">⚡ Normal </option>
+                <option value="Urgent">🚨 Urgent </option>
               </select>
+              {errors.priority && <div className="form-error">{errors.priority}</div>}
             </div>
           </div>
 
           {/* Apartment & Location */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
             <div className="form-group">
-              <label className="form-label required">Apartment Complex</label>
+              <label className="form-label">Apartment Complex <span className="required">*</span></label>
               <select 
                 className="form-control"
                 value={formData.apartment}
                 onChange={e => setFormData({ ...formData, apartment: e.target.value })}
+                required
               >
                 <option value="Tower-1">Tower-1</option>
                 <option value="Tower-2">Tower-2</option>
                 <option value="Tower-3">Tower-3</option>
+                <option value="Common Area">Common Area</option>
                 <option value="Golden Apartment (All Towers)">Golden Apartment (All Towers)</option>
               </select>
+              {errors.apartment && <div className="form-error">{errors.apartment}</div>}
             </div>
 
             <div className="form-group">
-              <label className="form-label required">Specific Location / Affected Zone</label>
+              <label className="form-label">Specific Location <span className="required">*</span></label>
               <input 
                 type="text" 
                 placeholder="e.g. Tower A Floor 6 Lift Lobby, Central Park North" 
                 className="form-control"
                 value={formData.location}
                 onChange={e => setFormData({ ...formData, location: e.target.value })}
+                required
               />
               {errors.location && <div className="form-error">{errors.location}</div>}
             </div>
@@ -222,20 +235,21 @@ export const SubmitComplaint = () => {
 
           {/* Detailed Description */}
           <div className="form-group">
-            <label className="form-label required">Detailed Description of Problem</label>
+            <label className="form-label">Detailed Description of Problem <span className="required">*</span></label>
             <textarea 
               rows={4}
               className="form-control"
               placeholder="Describe symptoms, when it started, error codes on display, or any safety precautions taken..."
               value={formData.description}
               onChange={e => setFormData({ ...formData, description: e.target.value })}
+              required
             />
             {errors.description && <div className="form-error">{errors.description}</div>}
           </div>
 
           {/* Image Attachment UI */}
           <div className="form-group">
-            <label className="form-label">Attach Photo / Video Evidence (Optional)</label>
+            <label className="form-label">Attach Photo</label>
             <div style={{
               border: '2px dashed var(--border-color)',
               borderRadius: 'var(--radius-md)',
@@ -273,10 +287,7 @@ export const SubmitComplaint = () => {
             </div>
           </div>
 
-          {/* Submitter Note */}
-          <div style={{ backgroundColor: 'var(--bg-hover)', padding: '12px 16px', borderRadius: 'var(--radius-md)', marginBottom: '20px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-            Logged by: <strong>{currentUser.name}</strong> ({currentUser.flatNumber} - {currentUser.apartment})
-          </div>
+          {errors.submit && <div className="form-error" style={{ marginBottom: '12px' }}>{errors.submit}</div>}
 
           <div style={{ display: 'flex', gap: '12px' }}>
             <button type="submit" className="btn btn-primary" style={{ flex: 1, padding: '12px' }}>
