@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 
 export const getNormalizedComplaintStatus = (statusOrCmp) => {
+  const raw = typeof statusOrCmp === 'string' ? statusOrCmp : statusOrCmp?.status;
+  if (String(raw || '').trim().toLowerCase() === 'rejected') return 'Rejected';
   return isComplaintApproved(statusOrCmp) ? 'Approved' : 'Pending Approval';
 };
 
@@ -35,6 +37,7 @@ export const ComplaintList = () => {
   const { 
     complaints, 
     serviceCategories = [],
+    issueCategories = [],
     selectedApartment, 
     setSelectedApartment, 
     apartments, 
@@ -49,56 +52,53 @@ export const ComplaintList = () => {
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [trackingComplaint, setTrackingComplaint] = useState(null);
 
-  const canonicalCategoryNames = serviceCategories.length > 0
-    ? serviceCategories
-    : [
-        'Housekeeping and Cleaning',
-        'Security Services',
-        'Facility Management',
-        'Electrical Maintenance',
-        'Plumbing',
-        'HVAC / Air Conditioning',
-        'Fire Safety and Fire Protection Systems',
-        'Lift / Elevator Maintenance',
-        'DG Set / Generator Maintenance',
-        'STP / WTP / Water Treatment',
-        'Landscaping and Gardening',
-        'Pest Control',
-        'Civil Works and Carpentry',
-        'Painting and Waterproofing',
-        'IT, Networking and CCTV',
-        'Access Control and Intercom',
-        'Waste Management',
-        'Swimming Pool Maintenance',
-        'Gym / Clubhouse Equipment Maintenance',
-        'Appliance Repair',
-        'Moving and Relocation',
-        'Property Leasing / Real Estate Services',
-        'Other'
-      ];
+  const rwaIssueSubNames = (issueCategories || [])
+    .find((c) => String(c.name || '').toLowerCase().includes('rwa'))
+    ?.subCategories?.map((s) => s.name)
+    .filter(Boolean) || [];
+
+  const canonicalCategoryNames = rwaIssueSubNames.length > 0
+    ? rwaIssueSubNames
+    : serviceCategories;
 
   const getCategoryIconForName = (name = '') => {
     const n = name.toLowerCase();
     if (n.includes('lift') || n.includes('elevator')) return Layers;
     if (n.includes('plumb') || n.includes('water') || n.includes('stp') || n.includes('pool')) return Droplets;
-    if (n.includes('elect') || n.includes('dg') || n.includes('hvac')) return Zap;
+    if (n.includes('elect') || n.includes('dg') || n.includes('generator') || n.includes('light') || n.includes('hvac')) return Zap;
     if (n.includes('garden') || n.includes('landscap')) return Trees;
     if (n.includes('gym') || n.includes('club')) return Dumbbell;
     if (n.includes('clean') || n.includes('housekeep') || n.includes('waste')) return Sparkles;
-    if (n.includes('secur') || n.includes('fire') || n.includes('access')) return ShieldAlert;
+    if (n.includes('secur') || n.includes('cctv') || n.includes('fire') || n.includes('access')) return ShieldAlert;
+    if (n.includes('event')) return PartyPopper;
     return Wrench;
   };
 
   const getCategoryShort = (cat) => {
     if (!cat) return '';
     const map = {
+      'Lift / Elevator Maintenance': 'Lifts',
+      'Water & Pump Maintenance': 'Water & Pump',
+      'Generator / DG Set': 'Generator',
+      'STP / WTP Maintenance': 'STP / WTP',
+      'Fire Safety Systems': 'Fire Safety',
+      'Security & CCTV': 'Security',
+      'Parking Management': 'Parking',
+      'Swimming Pool Maintenance': 'Pool',
+      'Gym & Clubhouse Maintenance': 'Gym & Club',
+      'Garden & Landscaping': 'Garden',
+      'Waste Management': 'Waste',
+      'Street Lights': 'Street Lights',
+      'Community Events': 'Events',
+      'Staff Management': 'Staff',
+      'Common Area Cleaning': 'Cleaning',
+      'Other RWA Issues': 'Other RWA',
       'Housekeeping and Cleaning': 'Cleaning',
       'Security Services': 'Security',
       'Facility Management': 'Facility',
       'Electrical Maintenance': 'Electrical',
       'HVAC / Air Conditioning': 'HVAC / AC',
       'Fire Safety and Fire Protection Systems': 'Fire Safety',
-      'Lift / Elevator Maintenance': 'Lifts',
       'DG Set / Generator Maintenance': 'Generator',
       'STP / WTP / Water Treatment': 'Water / STP',
       'Landscaping and Gardening': 'Gardening',
@@ -106,8 +106,6 @@ export const ComplaintList = () => {
       'Painting and Waterproofing': 'Painting',
       'IT, Networking and CCTV': 'IT / CCTV',
       'Access Control and Intercom': 'Intercom',
-      'Waste Management': 'Waste',
-      'Swimming Pool Maintenance': 'Pool',
       'Gym / Clubhouse Equipment Maintenance': 'Gym / Club',
       'Moving and Relocation': 'Relocation',
       'Property Leasing / Real Estate Services': 'Leasing',
@@ -466,6 +464,7 @@ export const ComplaintList = () => {
             <option value="All">All Statuses</option>
             <option value="Approved">Approved</option>
             <option value="Pending Approval">Pending Approval</option>
+            <option value="Rejected">Rejected</option>
           </select>
         </div>
 
@@ -605,6 +604,7 @@ export const ComplaintList = () => {
                         {(() => {
                           const displayStatus = getNormalizedComplaintStatus(cmp);
                           const isApproved = displayStatus === 'Approved';
+                          const isRejected = displayStatus === 'Rejected';
 
                           return (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -616,17 +616,17 @@ export const ComplaintList = () => {
                                 borderRadius: '9999px',
                                 fontSize: '0.72rem',
                                 fontWeight: 700,
-                                backgroundColor: isApproved ? '#ECFDF5' : '#FEF3C7',
-                                color: isApproved ? '#065F46' : '#92400E',
-                                border: `1px solid ${isApproved ? '#A7F3D0' : '#FCD34D'}`
+                                backgroundColor: isRejected ? '#FEE2E2' : isApproved ? '#ECFDF5' : '#FEF3C7',
+                                color: isRejected ? '#991B1B' : isApproved ? '#065F46' : '#92400E',
+                                border: `1px solid ${isRejected ? '#FCA5A5' : isApproved ? '#A7F3D0' : '#FCD34D'}`
                               }}>
                                 <span style={{
                                   width: '6px',
                                   height: '6px',
                                   borderRadius: '50%',
-                                  backgroundColor: isApproved ? '#059669' : '#D97706'
+                                  backgroundColor: isRejected ? '#DC2626' : isApproved ? '#059669' : '#D97706'
                                 }} />
-                                {isApproved ? 'Approved' : 'Pending Approval'}
+                                {displayStatus}
                               </span>
                             </div>
                           );

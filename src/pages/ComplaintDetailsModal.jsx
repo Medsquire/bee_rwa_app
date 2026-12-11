@@ -450,11 +450,28 @@ export const isComplaintApproved = (complaint) => {
   if (typeof complaint === 'string') {
     return complaint.trim().toLowerCase() === 'approved';
   }
+  if (String(complaint.status || '').trim().toLowerCase() === 'rejected') {
+    return false;
+  }
   return Boolean(
     complaint.approvedByRwa ||
     complaint.dispatchedToAgentApp ||
     complaint.status === 'Approved'
   );
+};
+
+const formatDateTime12h = (val) => {
+  if (!val) return '-';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  });
 };
 
 export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
@@ -553,7 +570,13 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
     return isComplaintApproved(complaint);
   });
 
-  const isApproved = isApprovedLocally || isComplaintApproved(complaint) || selectedStatus === 'Approved';
+  const isRejected = selectedStatus === 'Rejected' || String(complaint.status || '').trim().toLowerCase() === 'rejected';
+  const isApproved = !isRejected && (isApprovedLocally || isComplaintApproved(complaint) || selectedStatus === 'Approved');
+  const reporterUnitInfo = [
+    complaint.flatNumber ? `flat ${complaint.flatNumber}` : '',
+    complaint.tower,
+    complaint.apartment
+  ].filter(Boolean).join(', ').toLowerCase();
 
   // Close searchable dropdown on outside click
   useEffect(() => {
@@ -750,7 +773,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
         subtitle={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
             <Clock size={13} style={{ color: 'var(--electric-blue)' }} />
-            <span>Time: <strong>{complaint.createdAt}</strong></span>
+            <span>Time: <strong>{formatDateTime12h(complaint.createdAt)}</strong></span>
             <span>•</span>
             <span>Ticket #{complaint.id}</span>
           </div>
@@ -773,8 +796,26 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
             boxShadow: 'var(--shadow-sm)'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              {/* First show only Pending Approval status. After clicking "Send directly to the agency app", then show Approved */}
-              {!isApproved ? (
+              {isRejected ? (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    fontSize: '0.8125rem',
+                    fontWeight: 700,
+                    backgroundColor: '#FEE2E2',
+                    color: '#991B1B',
+                    border: '1.5px solid #EF4444'
+                  }}
+                  title="Status: Rejected"
+                >
+                  <X size={14} style={{ color: '#DC2626' }} />
+                  <span>Rejected</span>
+                </div>
+              ) : !isApproved ? (
                 <div
                   style={{
                     display: 'inline-flex',
@@ -817,9 +858,37 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               )}
 
               {/* Audit Button */}
+              {!isRejected && (
+                <button
+                  type="button"
+                  onClick={() => setIsAuditModalOpen(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    fontSize: '0.8125rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    backgroundColor: 'var(--card-bg)',
+                    color: 'var(--text-primary)',
+                    border: '1px solid var(--border-color)',
+                    transition: 'all 0.15s ease'
+                  }}
+                  title="Check full audit log and history"
+                >
+                  <History size={14} style={{ color: 'var(--electric-blue)' }} />
+                  <span>Audit ({complaint.history?.length || 0})</span>
+                </button>
+              )}
+            </div>
+
+            {/* Complaint Tracking Button */}
+            {!isRejected && (
               <button
                 type="button"
-                onClick={() => setIsAuditModalOpen(true)}
+                onClick={() => setIsTrackingModalOpen(true)}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -829,42 +898,18 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   fontSize: '0.8125rem',
                   fontWeight: 700,
                   cursor: 'pointer',
-                  backgroundColor: 'var(--card-bg)',
-                  color: 'var(--text-primary)',
-                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--electric-blue)',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)',
                   transition: 'all 0.15s ease'
                 }}
-                title="Check full audit log and history"
+                title="Open Live Complaint Tracking"
               >
-                <History size={14} style={{ color: 'var(--electric-blue)' }} />
-                <span>Audit ({complaint.history?.length || 0})</span>
+                <Crosshair size={14} />
+                <span>Complaint Tracking</span>
               </button>
-            </div>
-
-            {/* Complaint Tracking Button */}
-            <button
-              type="button"
-              onClick={() => setIsTrackingModalOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 14px',
-                borderRadius: '6px',
-                fontSize: '0.8125rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                backgroundColor: 'var(--electric-blue)',
-                color: '#FFFFFF',
-                border: 'none',
-                boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)',
-                transition: 'all 0.15s ease'
-              }}
-              title="Open Live Complaint Tracking"
-            >
-              <Crosshair size={14} />
-              <span>Complaint Tracking</span>
-            </button>
+            )}
           </div>
 
           {/* =========================================================================
@@ -1052,10 +1097,15 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               <div>
                 <span style={{ color: 'var(--text-secondary)' }}>Reported By:</span>{' '}
                 <strong style={{ color: 'var(--text-primary)' }}>{complaint.submittedBy}</strong>
+                {reporterUnitInfo && (
+                  <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginLeft: '6px', textTransform: 'lowercase' }}>
+                    ({reporterUnitInfo})
+                  </span>
+                )}
               </div>
               <div>
                 <span style={{ color: 'var(--text-secondary)' }}>Registered:</span>{' '}
-                <strong style={{ color: 'var(--text-primary)' }}>{complaint.createdAt}</strong>
+                <strong style={{ color: 'var(--text-primary)' }}>{formatDateTime12h(complaint.createdAt)}</strong>
               </div>
              
             </div>
@@ -1449,10 +1499,10 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
           </div>
 
           {/* Action Buttons */}
-          {isManagement && !isApproved && complaint.status !== 'Rejected' && (
+          {isManagement && !isApproved && !isRejected && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', paddingTop: '8px', borderTop: '1px solid var(--border-color)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                {canApprove && (
+              {canApprove ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="btn btn-success"
@@ -1468,11 +1518,9 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                     }}
                   >
                     <CheckCircle2 size={15} />
-                    <span>Approved</span>
+                    <span>Accept</span>
                   </button>
-                )}
 
-                {canApprove && (
                   <button
                     type="button"
                     className="btn btn-danger"
@@ -1490,33 +1538,8 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                     <X size={15} />
                     <span>Reject</span>
                   </button>
-                )}
-
-                {canApprove && (
-                  <button 
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={handleDirectDispatch}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
-                  >
-                    <Smartphone size={15} />
-                    <span>Send Directly to the Agency App</span>
-                  </button>
-                )}
-
-                {/* Save Work Order Updates button */}
-                <button 
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={handleSave}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
-                >
-                  <Check size={15} />
-                  <span>Save Work Order Updates</span>
-                </button>
-              </div>
-
-              {!canApprove && (
+                </div>
+              ) : (
                 <span style={{ fontSize: '0.75rem', color: '#D97706', fontWeight: 600 }}>
                   Approval restricted to President & Vice President
                 </span>
@@ -1811,18 +1834,25 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
 
   const currentCat = category || complaint.category || 'General Issue';
   const status = complaint.status || 'Pending Approval';
-  const isClosed = status === 'Closed';
-  const isResolved = status === 'Resolved';
-  const isInProgress = status === 'In Progress' || status === 'Reopened';
-  const isApproved = status === 'Approved' || status === 'Assigned' || status === 'Acknowledged' || isInProgress || isResolved || isClosed || !!complaint.approvedByRwa || !!complaint.dispatchedToAgentApp;
+  const normalizedStatus = String(status).trim().toLowerCase().replace(/_/g, ' ');
+  const isClosed = normalizedStatus === 'closed';
+  const isResolved = normalizedStatus === 'resolved';
+  const isOnHold = normalizedStatus === 'on hold';
+  const isAssigned = normalizedStatus === 'assigned';
+  const isInProgress = ['in progress', 'reopened'].includes(normalizedStatus);
+  const isApproved = ['approved', 'acknowledged', 'assigned', 'on hold', 'in progress', 'reopened', 'resolved', 'closed'].includes(normalizedStatus) || !!complaint.approvedByRwa || !!complaint.dispatchedToAgentApp;
   
-  // Current stage: 1 = Pending Approval, 2 = Approved, 3 = In Progress, 4 = Resolved, 5 = Closed
+  // Current stage: Pending Approval, Approved, Assigned, optional On Hold, In Progress, Resolved, Closed
   let currentStage = 1;
   if (isClosed) {
-    currentStage = 5;
+    currentStage = 6;
   } else if (isResolved) {
+    currentStage = 5;
+  } else if (isOnHold) {
     currentStage = 4;
   } else if (isInProgress) {
+    currentStage = 4;
+  } else if (isAssigned) {
     currentStage = 3;
   } else if (isApproved) {
     currentStage = 2;
@@ -1830,6 +1860,9 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
     currentStage = 1;
   }
 
+  const inProgressStage = isOnHold ? 5 : 4;
+  const resolvedStage = isOnHold ? 6 : 5;
+  const closedStage = isOnHold ? 7 : 6;
   const steps = [
     {
       title: 'Pending Approval',
@@ -1850,30 +1883,48 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
       active: currentStage === 2
     },
     {
-      title: 'In Progress',
-      desc: currentStage >= 3 
-        ? `${complaint.assignedTo && complaint.assignedTo !== 'Unassigned' ? complaint.assignedTo.split('(')[0].trim() : 'Technician'} working on-site` 
-        : 'Pending technician on-site deployment',
-      time: currentStage === 3 ? 'Active On-Site' : (currentStage > 3 ? 'Completed' : 'Scheduled'),
+      title: 'Assigned',
+      desc: currentStage >= 3
+        ? `Assigned to ${complaint.assignedAgencyName || complaint.assignedAgency?.agencyName || (complaint.assignedTo && complaint.assignedTo !== 'Unassigned' ? complaint.assignedTo : 'Agency')}`
+        : 'Pending agency assignment',
+      time: currentStage >= 3
+        ? (complaint.assignedAt || complaint.assignedAgency?.routedAt || 'Assigned')
+        : 'Pending',
       done: currentStage > 3,
       active: currentStage === 3
     },
+    ...(isOnHold ? [{
+      title: 'On Hold',
+      desc: complaint.holdReason || 'Work has been delayed and is temporarily on hold',
+      time: complaint.updatedAt || 'On Hold',
+      done: false,
+      active: true
+    }] : []),
+    {
+      title: 'In Progress',
+      desc: currentStage >= inProgressStage
+        ? `${complaint.assignedTo && complaint.assignedTo !== 'Unassigned' ? complaint.assignedTo.split('(')[0].trim() : 'Technician'} working on-site` 
+        : 'Pending technician on-site deployment',
+      time: currentStage === inProgressStage ? 'Active On-Site' : (currentStage > inProgressStage ? 'Completed' : 'Scheduled'),
+      done: currentStage > inProgressStage,
+      active: currentStage === inProgressStage
+    },
     {
       title: 'Resolved',
-      desc: currentStage >= 4 
+      desc: currentStage >= resolvedStage
         ? 'Work completed, tested, and marked resolved' 
         : 'Pending inspection & sign-off',
-      time: currentStage >= 4 ? (complaint.updatedAt || 'Resolved') : 'Pending',
-      done: currentStage > 4,
-      active: currentStage === 4
+      time: currentStage >= resolvedStage ? (complaint.updatedAt || 'Resolved') : 'Pending',
+      done: currentStage > resolvedStage,
+      active: currentStage === resolvedStage
     },
     {
       title: 'Closed',
-      desc: currentStage === 5 
+      desc: currentStage === closedStage
         ? 'Resident verified resolution and ticket permanently closed' 
         : 'Pending resident verification & final closure',
-      time: currentStage === 5 ? (complaint.updatedAt || 'Closed') : 'Pending Verification',
-      done: currentStage === 5,
+      time: currentStage === closedStage ? (complaint.updatedAt || 'Closed') : 'Pending Verification',
+      done: currentStage === closedStage,
       active: false
     }
   ];

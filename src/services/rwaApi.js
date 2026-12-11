@@ -473,6 +473,13 @@ export const rwaApi = {
     return Array.isArray(data) ? data : [];
   },
 
+  async getIssueCategories(status = 'Active') {
+    const q = status ? `?status=${encodeURIComponent(status)}` : '';
+    const payload = await webFetch(`/api/Settings/issue-categories${q}`, { auth: false });
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
   // ── File Upload ───────────────────────────────────────────────────────────
   async uploadFile(file) {
     const formData = new FormData();

@@ -15,10 +15,26 @@ import {
 export const StatusPill = ({ status }) => {
   const s = (status || '').toLowerCase().trim();
   
-  if (['approved', 'assigned', 'acknowledged'].includes(s)) {
+  if (['approved', 'acknowledged'].includes(s)) {
     return (
       <span className="badge badge-success" style={{ backgroundColor: '#ECFDF5', color: '#065F46', borderColor: '#A7F3D0' }}>
         <CheckCircle2 size={12} /> Approved
+      </span>
+    );
+  }
+
+  if (s === 'assigned') {
+    return (
+      <span className="badge badge-success" style={{ backgroundColor: '#ECFDF5', color: '#065F46', borderColor: '#A7F3D0' }}>
+        <CheckCircle2 size={12} /> Assigned
+      </span>
+    );
+  }
+
+  if (['on hold', 'on_hold'].includes(s)) {
+    return (
+      <span className="badge badge-warning" style={{ backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#FCD34D' }}>
+        <Clock size={12} /> On Hold
       </span>
     );
   }

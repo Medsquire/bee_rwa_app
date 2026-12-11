@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useRwa } from '../context/RwaContext';
+import { rwaApi } from '../services/rwaApi';
 import { 
   ShieldCheck, 
   Search, 
@@ -12,37 +13,46 @@ import {
   Wrench, 
   UserCheck, 
   Users,
-  PlusCircle, 
   X,
   CheckCircle2,
   RefreshCw,
   Power
 } from 'lucide-react';
 
+const getServiceCategory = (service) => {
+  if (typeof service === 'string') return service.trim();
+  return String(service?.category || service?.Category || '').trim();
+};
+
+const getAgencyCategories = (agency) => {
+  const serviceCategories = Array.isArray(agency.services)
+    ? agency.services.map(getServiceCategory)
+    : [];
+  const categories = [
+    ...(Array.isArray(agency.categories) ? agency.categories : []),
+    ...serviceCategories,
+    agency.category
+  ];
+
+  return [...new Set(categories.map(category => String(category || '').trim()).filter(Boolean))];
+};
+
 export const AgencyManagement = () => {
-  const { agencies, setAgencies, updateAgencyStatus, setActiveTab, showToast, theme, serviceCategories = [] } = useRwa();
+  const { agencies, setAgencies, updateAgencyStatus, setActiveTab, showToast, theme } = useRwa();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All'); // 'All' | 'Active' | 'Inactive'
   const [selectedAgencyForServices, setSelectedAgencyForServices] = useState(null);
-
-  const canonicalCats = serviceCategories.length > 0
-    ? serviceCategories
-    : [
-        'Housekeeping and Cleaning',
-        'Security Services',
-        'Facility Management',
-        'Electrical Maintenance',
-        'Plumbing',
-        'HVAC / Air Conditioning',
-        'Fire Safety and Fire Protection Systems',
-        'Lift / Elevator Maintenance'
-      ];
+  const [selectedAgencyId, setSelectedAgencyId] = useState(null);
+  const [selectedServiceCategories, setSelectedServiceCategories] = useState([]);
+  const [isLoadingSelectedServices, setIsLoadingSelectedServices] = useState(false);
+  const [selectedServicesError, setSelectedServicesError] = useState('');
+  const serviceRequestId = useRef(0);
 
   const categories = [
     { id: 'All', label: 'All', icon: Wrench },
-    ...canonicalCats.map((cat) => {
+    ...selectedServiceCategories.map((cat) => {
       const lc = cat.toLowerCase();
       if (lc.includes('clean') || lc.includes('garden') || lc.includes('housekeep')) return { id: cat, label: cat, icon: Sparkles, color: '#10B981' };
       if (lc.includes('plumb') || lc.includes('water') || lc.includes('stp')) return { id: cat, label: cat, icon: Droplets, color: '#06B6D4' };
@@ -51,6 +61,56 @@ export const AgencyManagement = () => {
       return { id: cat, label: cat, icon: Wrench, color: '#2563EB' };
     })
   ];
+
+  const selectAgencyForServices = async (agency, toggleSelection = true) => {
+    const agencyId = String(agency.id);
+    if (toggleSelection && selectedAgencyId === agencyId) {
+      serviceRequestId.current += 1;
+      setSelectedAgencyId(null);
+      setSelectedServiceCategories([]);
+      setIsLoadingSelectedServices(false);
+      setSelectedServicesError('');
+      setCategoryFilter('All');
+      return;
+    }
+
+    const requestId = ++serviceRequestId.current;
+    setSelectedAgencyId(agencyId);
+    setSelectedServiceCategories([]);
+    setIsLoadingSelectedServices(false);
+    setSelectedServicesError('');
+    setCategoryFilter('All');
+
+    const setCategoriesFromServices = (services) => {
+      const categories = (Array.isArray(services) ? services : [])
+        .map(getServiceCategory)
+        .filter(Boolean);
+      setSelectedServiceCategories([...new Set(categories)]);
+    };
+
+    if (Array.isArray(agency.services)) {
+      setCategoriesFromServices(agency.services);
+      return;
+    }
+
+    setIsLoadingSelectedServices(true);
+    try {
+      const details = await rwaApi.getAgencyById(agency.id);
+      if (requestId === serviceRequestId.current) {
+        setCategoriesFromServices(details?.services);
+      }
+    } catch (error) {
+      if (requestId === serviceRequestId.current) {
+        const message = error?.message || 'Unable to load assigned services for this agency.';
+        setSelectedServicesError(message);
+        showToast(message, 'error');
+      }
+    } finally {
+      if (requestId === serviceRequestId.current) {
+        setIsLoadingSelectedServices(false);
+      }
+    }
+  };
 
   // Counts for top cards
   const totalAgenciesCount = agencies.length;
@@ -69,7 +129,8 @@ export const AgencyManagement = () => {
         (agy.category && agy.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (agy.phone && agy.phone.includes(searchTerm));
 
-      const matchesCategory = categoryFilter === 'All' || agy.category === categoryFilter;
+      const matchesCategory = categoryFilter === 'All' ||
+        getAgencyCategories(agy).some(category => category.toLowerCase() === categoryFilter.toLowerCase());
       const matchesStatus = 
         statusFilter === 'All' ? true :
         statusFilter === 'Active' ? agy.status === 'Active' :
@@ -111,16 +172,6 @@ export const AgencyManagement = () => {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button 
-            className="btn btn-primary btn-sm"
-            onClick={() => showToast('Demo agency management is configured for active & contracted facilities.', 'info')}
-            style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 12px', fontSize: '0.78rem', fontWeight: 700 }}
-          >
-            <PlusCircle size={15} strokeWidth={1.5} />
-            <span>Add New Agency</span>
-          </button>
-        </div>
       </div>
 
       {/* 2. TOP METRIC CARDS: Agency Count, Active Agencies, Inactive Agencies, Service Count, Employee Count (Compact layout matching Dashboard) */}
@@ -432,37 +483,46 @@ export const AgencyManagement = () => {
             </button>
           </div>
 
-          {/* Divider */}
-          <div style={{ width: '1px', height: '20px', backgroundColor: 'var(--border-color)', margin: '0 4px' }} />
-
-          {/* Categories */}
-          {categories.map(cat => {
-            const isSelected = categoryFilter === cat.id;
-            const Icon = cat.icon;
-            return (
-              <button
-                key={cat.id}
-                onClick={() => setCategoryFilter(cat.id)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '5px 10px',
-                  borderRadius: '7px',
-                  border: isSelected ? '1px solid #2563EB' : '1px solid var(--border-color)',
-                  backgroundColor: isSelected ? '#2563EB' : 'var(--card-bg)',
-                  color: isSelected ? '#FFFFFF' : 'var(--text-primary)',
-                  fontSize: '0.75rem',
-                  fontWeight: isSelected ? 700 : 500,
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease'
-                }}
-              >
-                <Icon size={13} strokeWidth={1.5} style={{ color: isSelected ? '#FFFFFF' : (cat.color || 'var(--text-secondary)') }} />
-                <span>{cat.label}</span>
-              </button>
-            );
-          })}
+          {selectedAgencyId && (
+            <>
+              <div style={{ width: '1px', height: '20px', backgroundColor: 'var(--border-color)', margin: '0 4px' }} />
+              {isLoadingSelectedServices ? (
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Loading assigned services...</span>
+              ) : selectedServicesError ? (
+                <span style={{ fontSize: '0.75rem', color: 'var(--error)' }}>{selectedServicesError}</span>
+              ) : selectedServiceCategories.length === 0 ? (
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>No services assigned to this agency.</span>
+              ) : (
+                categories.map(cat => {
+                  const isSelected = categoryFilter === cat.id;
+                  const Icon = cat.icon;
+                  return (
+                    <button
+                      key={cat.id}
+                      onClick={() => setCategoryFilter(cat.id)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '5px 10px',
+                        borderRadius: '7px',
+                        border: isSelected ? '1px solid #2563EB' : '1px solid var(--border-color)',
+                        backgroundColor: isSelected ? '#2563EB' : 'var(--card-bg)',
+                        color: isSelected ? '#FFFFFF' : 'var(--text-primary)',
+                        fontSize: '0.75rem',
+                        fontWeight: isSelected ? 700 : 500,
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      <Icon size={13} strokeWidth={1.5} style={{ color: isSelected ? '#FFFFFF' : (cat.color || 'var(--text-secondary)') }} />
+                      <span>{cat.label}</span>
+                    </button>
+                  );
+                })
+              )}
+            </>
+          )}
         </div>
 
         {/* Search Input */}
@@ -529,6 +589,8 @@ export const AgencyManagement = () => {
               <div
                 key={agency.id}
                 className="agency-card-item"
+                onClick={() => selectAgencyForServices(agency)}
+                title="Select to filter by this agency's assigned services"
                 style={{
                   width: '365px',
                   minWidth: '365px',
@@ -540,14 +602,17 @@ export const AgencyManagement = () => {
                   boxSizing: 'border-box',
                   backgroundColor: 'var(--card-bg)',
                   borderRadius: '12px',
-                  border: isActive ? '1px solid var(--border-color)' : '1px solid rgba(239, 68, 68, 0.4)',
+                  border: selectedAgencyId === String(agency.id)
+                    ? '2px solid #2563EB'
+                    : isActive ? '1px solid var(--border-color)' : '1px solid rgba(239, 68, 68, 0.4)',
                   overflow: 'hidden',
                   boxShadow: 'var(--shadow-sm)',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   transition: 'box-shadow 0.2s ease, transform 0.15s ease',
-                  position: 'relative'
+                  position: 'relative',
+                  cursor: 'pointer'
                 }}
               >
                 {/* Top Section: Fixed Image Banner + Content */}
@@ -569,7 +634,10 @@ export const AgencyManagement = () => {
 
                     {/* Active / Inactive Dynamic Badge on Top-Right */}
                     <div 
-                      onClick={() => handleToggleAgencyStatus(agency.id, agency.status, agency.name)}
+                      onClick={event => {
+                        event.stopPropagation();
+                        handleToggleAgencyStatus(agency.id, agency.status, agency.name);
+                      }}
                       title={`Click to mark as ${isActive ? 'Inactive' : 'Active'}`}
                       style={{
                         position: 'absolute',
@@ -706,7 +774,11 @@ export const AgencyManagement = () => {
                   {/* Button 1: View their services */}
                   <button
                     className="btn btn-primary"
-                    onClick={() => setSelectedAgencyForServices(agency)}
+                    onClick={event => {
+                      event.stopPropagation();
+                      selectAgencyForServices(agency, false);
+                      setSelectedAgencyForServices(agency);
+                    }}
                     style={{
                       flex: 1,
                       height: '36px',
@@ -727,7 +799,10 @@ export const AgencyManagement = () => {
                   {/* Button 2: Complaints */}
                   <button
                     className="btn btn-secondary"
-                    onClick={() => setActiveTab('complaints')}
+                    onClick={event => {
+                      event.stopPropagation();
+                      setActiveTab('complaints');
+                    }}
                     style={{
                       flex: 1,
                       height: '36px',

@@ -35,6 +35,7 @@ export const RwaProvider = ({ children }) => {
   const [complaints, setComplaints] = useState([]);
   const [agencies, setAgencies] = useState([]);
   const [serviceCategories, setServiceCategories] = useState([]);
+  const [issueCategories, setIssueCategories] = useState([]);
   const [dashboardMetrics, setDashboardMetrics] = useState(null);
 
   // ── Static/unbacked states (no backend endpoint yet) ─────────────────────
@@ -89,7 +90,8 @@ export const RwaProvider = ({ children }) => {
         registrationsRes,
         governanceRes,
         portalUsersRes,
-        categoriesRes
+        categoriesRes,
+        issueCatsRes
       ] = await Promise.allSettled([
         rwaApi.getProperties(),
         rwaApi.getServiceRequests(),
@@ -105,7 +107,8 @@ export const RwaProvider = ({ children }) => {
         rwaApi.getRegistrationRequests(),
         rwaApi.getGovernanceMembers(),
         rwaApi.getPortalUsers(),
-        rwaApi.getServiceCategories()
+        rwaApi.getServiceCategories(),
+        rwaApi.getIssueCategories('Active')
       ]);
 
       if (propsRes.status === 'fulfilled' && Array.isArray(propsRes.value)) {
@@ -148,6 +151,7 @@ export const RwaProvider = ({ children }) => {
             apartment: sr.property?.apartmentName || sr.apartment || 'Community',
             tower: sr.property?.tower || sr.tower || '',
             floor: sr.property?.floor || sr.floor || '',
+            flatNumber: sr.property?.flatNumber || (sr.property?.householdId ? String(sr.property.householdId).replace(/^flat[-_\s]*/i, '') : '') || sr.flatNumber || '',
             location: sr.property?.placeName || sr.property?.flatNumber || sr.location || 'Common Area',
             complaintScope: sr.property?.complaintScope || sr.complaintScope || 'Common Area',
             submittedBy: sr.requester?.name || sr.submittedBy || (sourceApp === 'RWA' ? 'RWA Member' : 'Resident'),
@@ -174,6 +178,10 @@ export const RwaProvider = ({ children }) => {
           .map((c) => c.name || c.category)
           .filter(Boolean);
         setServiceCategories(sortedNames);
+      }
+
+      if (issueCatsRes.status === 'fulfilled' && Array.isArray(issueCatsRes.value)) {
+        setIssueCategories(issueCatsRes.value);
       }
 
       if (metricsRes.status === 'fulfilled' && metricsRes.value) {
@@ -375,7 +383,7 @@ export const RwaProvider = ({ children }) => {
     try {
       const result = await rwaApi.createComplaint(complaintData);
       await loadLiveData();
-      showToast('Complaint approved and sent directly to Agency.');
+      showToast('Complaint successful.');
       return { success: true, data: result };
     } catch (err) {
       showToast(err?.message || 'Failed to submit complaint.', 'error');
@@ -625,6 +633,7 @@ export const RwaProvider = ({ children }) => {
     complaints,
     agencies,
     serviceCategories,
+    issueCategories,
     dashboardMetrics,
     isLoadingData,
     // Unbacked modules (empty stubs)

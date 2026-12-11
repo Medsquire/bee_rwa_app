@@ -1,54 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRwa } from '../context/RwaContext';
+import rwaApi from '../services/rwaApi';
 import { 
   PlusCircle, 
-  Upload, 
-  AlertTriangle, 
-  Building2, 
-  MapPin, 
-  ShieldAlert, 
-  CheckCircle2,
-  FileCheck
+  Upload
 } from 'lucide-react';
 
 export const SubmitComplaint = () => {
-  const { apartments, currentUser, serviceCategories, submitComplaint, setActiveTab } = useRwa();
+  const { apartments, issueCategories, submitComplaint, setActiveTab } = useRwa();
+  const [liveIssueCategories, setLiveIssueCategories] = useState(issueCategories || []);
 
-  const getInitialApartment = () => {
-    if (currentUser?.tower?.includes('2')) return 'Tower-2';
-    if (currentUser?.tower?.includes('3')) return 'Tower-3';
-    return 'Tower-1';
-  };
+  useEffect(() => {
+    if (Array.isArray(issueCategories) && issueCategories.length > 0) {
+      setLiveIssueCategories(issueCategories);
+      return;
+    }
+    let cancelled = false;
+    rwaApi.getIssueCategories('Active')
+      .then((cats) => {
+        if (!cancelled && Array.isArray(cats)) setLiveIssueCategories(cats);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [issueCategories]);
 
-  const defaultCategories = [
-    'Housekeeping and Cleaning',
-    'Security Services',
-    'Facility Management',
-    'Electrical Maintenance',
-    'Plumbing',
-    'HVAC / Air Conditioning',
-    'Fire Safety and Fire Protection Systems',
-    'Lift / Elevator Maintenance',
-    'DG Set / Generator Maintenance',
-    'STP / WTP / Water Treatment',
-    'Landscaping and Gardening',
-    'Pest Control',
-    'Civil Works and Carpentry',
-    'Painting and Waterproofing',
-    'IT, Networking and CCTV',
-    'Access Control and Intercom',
-    'Waste Management',
-    'Swimming Pool Maintenance',
-    'Gym / Clubhouse Equipment Maintenance',
-    'Appliance Repair',
-    'Moving and Relocation',
-    'Property Leasing / Real Estate Services',
-    'Other'
-  ];
-
-  const categories = (serviceCategories && serviceCategories.length > 0)
-    ? serviceCategories
-    : defaultCategories;
+  const categories = useMemo(() => {
+    const rwaMain = (liveIssueCategories || []).find((c) =>
+      String(c.name || '').toLowerCase().includes('rwa')
+    );
+    const subs = Array.isArray(rwaMain?.subCategories) ? rwaMain.subCategories : [];
+    return subs.map((s) => s.name).filter(Boolean);
+  }, [liveIssueCategories]);
 
   const apartmentOptions = (apartments || []).map((a) => ({
     id: String(a.id || ''),
@@ -57,7 +39,7 @@ export const SubmitComplaint = () => {
 
   const [formData, setFormData] = useState({
     title: '',
-    category: categories[0] || 'Lift / Elevator Maintenance',
+    category: categories[0] || '',
     apartment: apartmentOptions[0]?.name || 'Golden Apartment',
     location: '',
     priority: 'Normal',
@@ -66,8 +48,13 @@ export const SubmitComplaint = () => {
     attachmentFile: null
   });
 
+  useEffect(() => {
+    if (categories.length > 0 && !categories.includes(formData.category)) {
+      setFormData((prev) => ({ ...prev, category: categories[0] }));
+    }
+  }, [categories, formData.category]);
+
   const [errors, setErrors] = useState({});
-  const [submittedId, setSubmittedId] = useState(null);
 
   const validate = () => {
     const errs = {};
@@ -104,65 +91,11 @@ export const SubmitComplaint = () => {
     });
 
     if (res?.success) {
-      setSubmittedId(res.data?.serviceRequestId || res.data?.sourceRequestId || 'Registered');
+      setActiveTab('complaints');
     } else if (res?.error) {
       setErrors({ submit: res.error });
     }
   };
-
-  if (submittedId) {
-    return (
-      <div className="glass-card" style={{ maxWidth: '600px', margin: '40px auto', textAlign: 'center', padding: '36px' }}>
-        <div style={{
-          width: '64px',
-          height: '64px',
-          borderRadius: '50%',
-          backgroundColor: 'rgba(16, 185, 129, 0.15)',
-          color: 'var(--success)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          margin: '0 auto 16px'
-        }}>
-          <CheckCircle2 size={38} />
-        </div>
-        <h2 style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '6px' }}>Complaint Registered!</h2>
-        <span className="badge badge-warning" style={{ fontSize: '0.875rem', padding: '6px 14px', marginBottom: '16px' }}>
-          Ticket #{submittedId}
-        </span>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.5, marginBottom: '24px' }}>
-          Your service request has been transmitted to Vice President Operations and technical maintenance contractors.
-        </p>
-
-        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-          <button 
-            className="btn btn-primary"
-            onClick={() => setActiveTab('complaints')}
-          >
-            Track in Complaints Board
-          </button>
-          <button 
-            className="btn btn-secondary"
-            onClick={() => {
-              setSubmittedId(null);
-              setFormData({
-                title: '',
-                category: categories[0] || 'Housekeeping and Cleaning',
-                apartment: apartmentOptions[0]?.name || getInitialApartment(),
-                location: '',
-                priority: 'Normal',
-                description: '',
-                hasAttachment: false,
-                attachmentFile: null
-              });
-            }}
-          >
-            Log Another Complaint
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div style={{ maxWidth: '1150px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
