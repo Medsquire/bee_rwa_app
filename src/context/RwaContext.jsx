@@ -34,6 +34,7 @@ export const RwaProvider = ({ children }) => {
   const [apartments, setApartments] = useState([]);
   const [complaints, setComplaints] = useState([]);
   const [agencies, setAgencies] = useState([]);
+  const [serviceCategories, setServiceCategories] = useState([]);
   const [dashboardMetrics, setDashboardMetrics] = useState(null);
 
   // ── Static/unbacked states (no backend endpoint yet) ─────────────────────
@@ -87,7 +88,8 @@ export const RwaProvider = ({ children }) => {
         financeRes,
         registrationsRes,
         governanceRes,
-        portalUsersRes
+        portalUsersRes,
+        categoriesRes
       ] = await Promise.allSettled([
         rwaApi.getProperties(),
         rwaApi.getServiceRequests(),
@@ -102,7 +104,8 @@ export const RwaProvider = ({ children }) => {
         rwaApi.getFinanceSummary(),
         rwaApi.getRegistrationRequests(),
         rwaApi.getGovernanceMembers(),
-        rwaApi.getPortalUsers()
+        rwaApi.getPortalUsers(),
+        rwaApi.getServiceCategories()
       ]);
 
       if (propsRes.status === 'fulfilled' && Array.isArray(propsRes.value)) {
@@ -150,6 +153,8 @@ export const RwaProvider = ({ children }) => {
             submittedBy: sr.requester?.name || sr.submittedBy || (sourceApp === 'RWA' ? 'RWA Member' : 'Resident'),
             priority: sr.priority === 'URGENT' ? 'Urgent' : sr.priority === 'HIGH' ? 'High' : (sr.priority || 'Normal'),
             status: mappedStatus,
+            assignedAgency: sr.assignedAgency || null,
+            assignedAgencyName: sr.assignedAgency?.agencyName || '',
             requiresApproval: rawStatus === 'PENDING_APPROVAL' || Boolean(sr.approval?.required),
             approvedByRwa: ['APPROVED', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD', 'RESOLVED', 'CLOSED'].includes(rawStatus),
             createdAt: sr.createdAt || ''
@@ -160,6 +165,15 @@ export const RwaProvider = ({ children }) => {
 
       if (agenciesRes.status === 'fulfilled' && Array.isArray(agenciesRes.value)) {
         setAgencies(agenciesRes.value);
+      }
+
+      if (categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value)) {
+        const sortedNames = categoriesRes.value
+          .slice()
+          .sort((a, b) => Number(a.id || 999) - Number(b.id || 999))
+          .map((c) => c.name || c.category)
+          .filter(Boolean);
+        setServiceCategories(sortedNames);
       }
 
       if (metricsRes.status === 'fulfilled' && metricsRes.value) {
@@ -610,6 +624,7 @@ export const RwaProvider = ({ children }) => {
     setSelectedApartment,
     complaints,
     agencies,
+    serviceCategories,
     dashboardMetrics,
     isLoadingData,
     // Unbacked modules (empty stubs)

@@ -242,13 +242,14 @@ export const rwaApi = {
     const storedUser = getStoredUser();
     const requestBody = {
       sourceRequestId,
+      ...(body.propertyId ? { propertyId: String(body.propertyId) } : {}),
       apartmentName: body.apartmentName || body.apartment || '',
       location: locationObj,
       category: body.category,
       title: body.title,
       description: body.description,
       priority: body.priority || 'Normal',
-      complaintScope: body.complaintScope || (body.apartment === 'Common Area' ? 'Common Area' : 'Tower'),
+      complaintScope: body.complaintScope || (body.apartment === 'Common Area' ? 'Common Area' : 'Common Area'),
       submittedById: String(body.submittedById || storedUser?.userId || storedUser?.id || 'RWA-PORTAL'),
       submittedByRole: body.submittedByRole || storedUser?.role || 'RWA_PRESIDENT'
     };
@@ -461,6 +462,13 @@ export const rwaApi = {
 
   async getPortalUsers() {
     const payload = await webFetch('/api/Portal/users');
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getServiceCategories(status = 'Active') {
+    const q = status ? `?status=${encodeURIComponent(status)}` : '';
+    const payload = await webFetch(`/api/Settings/categories${q}`, { auth: false });
     const data = payload?.data ?? payload ?? [];
     return Array.isArray(data) ? data : [];
   },

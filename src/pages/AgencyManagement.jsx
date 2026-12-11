@@ -20,20 +20,36 @@ import {
 } from 'lucide-react';
 
 export const AgencyManagement = () => {
-  const { agencies, setAgencies, updateAgencyStatus, setActiveTab, showToast, theme } = useRwa();
+  const { agencies, setAgencies, updateAgencyStatus, setActiveTab, showToast, theme, serviceCategories = [] } = useRwa();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All'); // 'All' | 'Active' | 'Inactive'
   const [selectedAgencyForServices, setSelectedAgencyForServices] = useState(null);
 
-  // Categories list tailored to the contracted agencies (Single words)
+  const canonicalCats = serviceCategories.length > 0
+    ? serviceCategories
+    : [
+        'Housekeeping and Cleaning',
+        'Security Services',
+        'Facility Management',
+        'Electrical Maintenance',
+        'Plumbing',
+        'HVAC / Air Conditioning',
+        'Fire Safety and Fire Protection Systems',
+        'Lift / Elevator Maintenance'
+      ];
+
   const categories = [
     { id: 'All', label: 'All', icon: Wrench },
-    { id: 'Cleaning & Gardening', label: 'Cleaning', icon: Sparkles, color: '#10B981' },
-    { id: 'Plumbing & Water Systems', label: 'Plumbing', icon: Droplets, color: '#06B6D4' },
-    { id: 'Security & Access Control', label: 'Security', icon: ShieldCheck, color: '#8B5CF6' },
-    { id: 'Lift & Elevator Maintenance', label: 'Lifts', icon: Building2, color: '#F59E0B' }
+    ...canonicalCats.map((cat) => {
+      const lc = cat.toLowerCase();
+      if (lc.includes('clean') || lc.includes('garden') || lc.includes('housekeep')) return { id: cat, label: cat, icon: Sparkles, color: '#10B981' };
+      if (lc.includes('plumb') || lc.includes('water') || lc.includes('stp')) return { id: cat, label: cat, icon: Droplets, color: '#06B6D4' };
+      if (lc.includes('secur') || lc.includes('fire') || lc.includes('access')) return { id: cat, label: cat, icon: ShieldCheck, color: '#8B5CF6' };
+      if (lc.includes('lift') || lc.includes('facility')) return { id: cat, label: cat, icon: Building2, color: '#F59E0B' };
+      return { id: cat, label: cat, icon: Wrench, color: '#2563EB' };
+    })
   ];
 
   // Counts for top cards

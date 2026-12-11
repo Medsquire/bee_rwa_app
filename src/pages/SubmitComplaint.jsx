@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 export const SubmitComplaint = () => {
-  const { apartments, currentUser, submitComplaint, setActiveTab } = useRwa();
+  const { apartments, currentUser, serviceCategories, submitComplaint, setActiveTab } = useRwa();
 
   const getInitialApartment = () => {
     if (currentUser?.tower?.includes('2')) return 'Tower-2';
@@ -20,10 +20,45 @@ export const SubmitComplaint = () => {
     return 'Tower-1';
   };
 
+  const defaultCategories = [
+    'Housekeeping and Cleaning',
+    'Security Services',
+    'Facility Management',
+    'Electrical Maintenance',
+    'Plumbing',
+    'HVAC / Air Conditioning',
+    'Fire Safety and Fire Protection Systems',
+    'Lift / Elevator Maintenance',
+    'DG Set / Generator Maintenance',
+    'STP / WTP / Water Treatment',
+    'Landscaping and Gardening',
+    'Pest Control',
+    'Civil Works and Carpentry',
+    'Painting and Waterproofing',
+    'IT, Networking and CCTV',
+    'Access Control and Intercom',
+    'Waste Management',
+    'Swimming Pool Maintenance',
+    'Gym / Clubhouse Equipment Maintenance',
+    'Appliance Repair',
+    'Moving and Relocation',
+    'Property Leasing / Real Estate Services',
+    'Other'
+  ];
+
+  const categories = (serviceCategories && serviceCategories.length > 0)
+    ? serviceCategories
+    : defaultCategories;
+
+  const apartmentOptions = (apartments || []).map((a) => ({
+    id: String(a.id || ''),
+    name: a.name || a.propertyName || a.apartmentName || String(a.id || 'Property')
+  }));
+
   const [formData, setFormData] = useState({
     title: '',
-    category: 'Lift / Elevator',
-    apartment: getInitialApartment(),
+    category: categories[0] || 'Lift / Elevator Maintenance',
+    apartment: apartmentOptions[0]?.name || 'Golden Apartment',
     location: '',
     priority: 'Normal',
     description: '',
@@ -33,19 +68,6 @@ export const SubmitComplaint = () => {
 
   const [errors, setErrors] = useState({});
   const [submittedId, setSubmittedId] = useState(null);
-
-  const categories = [
-    'Lift / Elevator',
-    'Water Supply',
-    'Plumbing',
-    'Electricity and Lighting',
-    'Park and Garden',
-    'Gym Equipment',
-    'Indoor Sports',
-    'Cleanliness',
-    'Security',
-    'Other'
-  ];
 
   const validate = () => {
     const errs = {};
@@ -69,8 +91,12 @@ export const SubmitComplaint = () => {
     }
     setErrors({});
 
+    const matchedApt = apartmentOptions.find((a) => a.name === formData.apartment);
     const res = await submitComplaint({
       ...formData,
+      propertyId: matchedApt?.id || undefined,
+      apartmentName: matchedApt?.name || formData.apartment,
+      complaintScope: 'Common Area',
       tower: formData.apartment.includes('1') ? 'Golden Tower 1' :
              formData.apartment.includes('2') ? 'Golden Tower 2' :
              formData.apartment.includes('3') ? 'Golden Tower 3' : 'Common Area',
@@ -121,8 +147,8 @@ export const SubmitComplaint = () => {
               setSubmittedId(null);
               setFormData({
                 title: '',
-                category: 'Lift / Elevator',
-                apartment: getInitialApartment(),
+                category: categories[0] || 'Housekeeping and Cleaning',
+                apartment: apartmentOptions[0]?.name || getInitialApartment(),
                 location: '',
                 priority: 'Normal',
                 description: '',
@@ -210,11 +236,10 @@ export const SubmitComplaint = () => {
                 onChange={e => setFormData({ ...formData, apartment: e.target.value })}
                 required
               >
-                <option value="Tower-1">Tower-1</option>
-                <option value="Tower-2">Tower-2</option>
-                <option value="Tower-3">Tower-3</option>
+                {apartmentOptions.map((apt) => (
+                  <option key={apt.id || apt.name} value={apt.name}>{apt.name}</option>
+                ))}
                 <option value="Common Area">Common Area</option>
-                <option value="Golden Apartment (All Towers)">Golden Apartment (All Towers)</option>
               </select>
               {errors.apartment && <div className="form-error">{errors.apartment}</div>}
             </div>

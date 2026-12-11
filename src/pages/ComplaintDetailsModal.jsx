@@ -58,22 +58,30 @@ export const SAMPLE_ISSUE_PHOTOS = {
   'Other': 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=1200&q=80'
 };
 
-// 1. Issue Categories as specified
+// 1. Canonical Service Categories
 export const ISSUE_CATEGORIES = [
-  'Lift & Elevator',
-  'Water & Pump',
-  'Electrical',
+  'Housekeeping and Cleaning',
+  'Security Services',
+  'Facility Management',
+  'Electrical Maintenance',
   'Plumbing',
-  'Security',
-  'Housekeeping',
-  'Parking',
-  'Civil & Structural',
-  'Fire Safety',
-  'Internet & CCTV',
+  'HVAC / Air Conditioning',
+  'Fire Safety and Fire Protection Systems',
+  'Lift / Elevator Maintenance',
+  'DG Set / Generator Maintenance',
+  'STP / WTP / Water Treatment',
+  'Landscaping and Gardening',
+  'Pest Control',
+  'Civil Works and Carpentry',
+  'Painting and Waterproofing',
+  'IT, Networking and CCTV',
+  'Access Control and Intercom',
   'Waste Management',
-  'Garden & Common Areas',
-  'Gym Equipment',
-  'Indoor Sports',
+  'Swimming Pool Maintenance',
+  'Gym / Clubhouse Equipment Maintenance',
+  'Appliance Repair',
+  'Moving and Relocation',
+  'Property Leasing / Real Estate Services',
   'Other'
 ];
 
@@ -345,23 +353,31 @@ export const ASSETS_BY_PLACE = {
 
 // Helper parsers to safely seed fields from existing complaint
 const parseInitialCategory = (cat) => {
-  if (!cat) return 'Lift & Elevator';
+  if (!cat) return 'Facility Management';
   if (ISSUE_CATEGORIES.includes(cat)) return cat;
   const c = cat.toLowerCase();
-  if (c.includes('lift') || c.includes('elevator')) return 'Lift & Elevator';
-  if (c.includes('water') || c.includes('pump')) return 'Water & Pump';
-  if (c.includes('elect') || c.includes('light') || c.includes('power')) return 'Electrical';
-  if (c.includes('plumb')) return 'Plumbing';
-  if (c.includes('secur')) return 'Security';
-  if (c.includes('clean') || c.includes('housekeep') || c.includes('chute')) return 'Housekeeping';
-  if (c.includes('park') && !c.includes('garden')) return 'Parking';
-  if (c.includes('civil') || c.includes('structur') || c.includes('seepage') || c.includes('wall') || c.includes('tile')) return 'Civil & Structural';
-  if (c.includes('fire')) return 'Fire Safety';
-  if (c.includes('cctv') || c.includes('internet') || c.includes('wifi') || c.includes('cable')) return 'Internet & CCTV';
+  if (c.includes('lift') || c.includes('elevator')) return 'Lift / Elevator Maintenance';
+  if (c.includes('water') || c.includes('stp') || c.includes('wtp')) return 'STP / WTP / Water Treatment';
+  if (c.includes('plumb') || c.includes('pump')) return 'Plumbing';
+  if (c.includes('dg') || c.includes('generator')) return 'DG Set / Generator Maintenance';
+  if (c.includes('hvac') || c.includes('air cond') || c.includes('ac ')) return 'HVAC / Air Conditioning';
+  if (c.includes('elect') || c.includes('light') || c.includes('power')) return 'Electrical Maintenance';
+  if (c.includes('access') || c.includes('intercom')) return 'Access Control and Intercom';
+  if (c.includes('secur')) return 'Security Services';
+  if (c.includes('clean') || c.includes('housekeep') || c.includes('sanit')) return 'Housekeeping and Cleaning';
+  if (c.includes('pest')) return 'Pest Control';
+  if (c.includes('paint') || c.includes('seepage') || c.includes('waterproof')) return 'Painting and Waterproofing';
+  if (c.includes('civil') || c.includes('structur') || c.includes('carpent') || c.includes('wall') || c.includes('tile')) return 'Civil Works and Carpentry';
+  if (c.includes('fire')) return 'Fire Safety and Fire Protection Systems';
+  if (c.includes('cctv') || c.includes('internet') || c.includes('wifi') || c.includes('network')) return 'IT, Networking and CCTV';
   if (c.includes('waste') || c.includes('garbage')) return 'Waste Management';
-  if (c.includes('garden') || c.includes('park') || c.includes('ground')) return 'Garden & Common Areas';
-  if (c.includes('gym')) return 'Gym Equipment';
-  if (c.includes('sport') || c.includes('court') || c.includes('table')) return 'Indoor Sports';
+  if (c.includes('garden') || c.includes('landscap') || c.includes('park')) return 'Landscaping and Gardening';
+  if (c.includes('pool')) return 'Swimming Pool Maintenance';
+  if (c.includes('gym') || c.includes('sport') || c.includes('club')) return 'Gym / Clubhouse Equipment Maintenance';
+  if (c.includes('appliance') || c.includes('washing') || c.includes('fridge') || c.includes('refrigerator')) return 'Appliance Repair';
+  if (c.includes('relocat') || c.includes('moving')) return 'Moving and Relocation';
+  if (c.includes('leas') || c.includes('real estate')) return 'Property Leasing / Real Estate Services';
+  if (c.includes('facility')) return 'Facility Management';
   return 'Other';
 };
 
@@ -715,6 +731,13 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
     setIsApprovedLocally(true);
     setSelectedStatus('Approved');
     await updateComplaintStatus(complaint.id, 'Approved', note);
+    onClose();
+  };
+
+  const handleRejectComplaint = async () => {
+    const note = timelineNote.trim() || `Rejected by ${currentUser?.name || 'RWA President / VP'}.`;
+    setSelectedStatus('Rejected');
+    await updateComplaintStatus(complaint.id, 'Rejected', note);
     onClose();
   };
 
@@ -1426,7 +1449,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
           </div>
 
           {/* Action Buttons */}
-          {isManagement && !isApproved && (
+          {isManagement && !isApproved && complaint.status !== 'Rejected' && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', paddingTop: '8px', borderTop: '1px solid var(--border-color)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 {canApprove && (
@@ -1446,6 +1469,26 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   >
                     <CheckCircle2 size={15} />
                     <span>Approved</span>
+                  </button>
+                )}
+
+                {canApprove && (
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={handleRejectComplaint}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontWeight: 700,
+                      backgroundColor: '#DC2626',
+                      color: '#FFFFFF',
+                      border: 'none'
+                    }}
+                  >
+                    <X size={15} />
+                    <span>Reject</span>
                   </button>
                 )}
 

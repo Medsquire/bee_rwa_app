@@ -34,6 +34,7 @@ export const getNormalizedComplaintStatus = (statusOrCmp) => {
 export const ComplaintList = () => {
   const { 
     complaints, 
+    serviceCategories = [],
     selectedApartment, 
     setSelectedApartment, 
     apartments, 
@@ -48,20 +49,68 @@ export const ComplaintList = () => {
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [trackingComplaint, setTrackingComplaint] = useState(null);
 
-  const categories = [
-    { id: 'All', label: 'All', icon: Wrench },
-    { id: 'Lift / Elevator', label: 'Lifts', icon: Layers },
-    { id: 'Water Supply', label: 'Water', icon: Droplets },
-    { id: 'Electricity and Lighting', label: 'Power', icon: Zap },
-    { id: 'Park and Garden', label: 'Parks', icon: Trees },
-    { id: 'Gym Equipment', label: 'Gym', icon: Dumbbell },
-    { id: 'Cleanliness', label: 'Cleaning', icon: Sparkles },
-    { id: 'Function Hall', label: 'Hall', icon: PartyPopper }
-  ];
+  const canonicalCategoryNames = serviceCategories.length > 0
+    ? serviceCategories
+    : [
+        'Housekeeping and Cleaning',
+        'Security Services',
+        'Facility Management',
+        'Electrical Maintenance',
+        'Plumbing',
+        'HVAC / Air Conditioning',
+        'Fire Safety and Fire Protection Systems',
+        'Lift / Elevator Maintenance',
+        'DG Set / Generator Maintenance',
+        'STP / WTP / Water Treatment',
+        'Landscaping and Gardening',
+        'Pest Control',
+        'Civil Works and Carpentry',
+        'Painting and Waterproofing',
+        'IT, Networking and CCTV',
+        'Access Control and Intercom',
+        'Waste Management',
+        'Swimming Pool Maintenance',
+        'Gym / Clubhouse Equipment Maintenance',
+        'Appliance Repair',
+        'Moving and Relocation',
+        'Property Leasing / Real Estate Services',
+        'Other'
+      ];
+
+  const getCategoryIconForName = (name = '') => {
+    const n = name.toLowerCase();
+    if (n.includes('lift') || n.includes('elevator')) return Layers;
+    if (n.includes('plumb') || n.includes('water') || n.includes('stp') || n.includes('pool')) return Droplets;
+    if (n.includes('elect') || n.includes('dg') || n.includes('hvac')) return Zap;
+    if (n.includes('garden') || n.includes('landscap')) return Trees;
+    if (n.includes('gym') || n.includes('club')) return Dumbbell;
+    if (n.includes('clean') || n.includes('housekeep') || n.includes('waste')) return Sparkles;
+    if (n.includes('secur') || n.includes('fire') || n.includes('access')) return ShieldAlert;
+    return Wrench;
+  };
 
   const getCategoryShort = (cat) => {
     if (!cat) return '';
     const map = {
+      'Housekeeping and Cleaning': 'Cleaning',
+      'Security Services': 'Security',
+      'Facility Management': 'Facility',
+      'Electrical Maintenance': 'Electrical',
+      'HVAC / Air Conditioning': 'HVAC / AC',
+      'Fire Safety and Fire Protection Systems': 'Fire Safety',
+      'Lift / Elevator Maintenance': 'Lifts',
+      'DG Set / Generator Maintenance': 'Generator',
+      'STP / WTP / Water Treatment': 'Water / STP',
+      'Landscaping and Gardening': 'Gardening',
+      'Civil Works and Carpentry': 'Civil',
+      'Painting and Waterproofing': 'Painting',
+      'IT, Networking and CCTV': 'IT / CCTV',
+      'Access Control and Intercom': 'Intercom',
+      'Waste Management': 'Waste',
+      'Swimming Pool Maintenance': 'Pool',
+      'Gym / Clubhouse Equipment Maintenance': 'Gym / Club',
+      'Moving and Relocation': 'Relocation',
+      'Property Leasing / Real Estate Services': 'Leasing',
       'Lift / Elevator': 'Lifts',
       'Water Supply': 'Water',
       'Electricity and Lighting': 'Power',
@@ -72,8 +121,17 @@ export const ComplaintList = () => {
       'Function Haul': 'Hall',
       'function haul': 'Hall'
     };
-    return map[cat] || cat.split(' ')[0] || cat;
+    return map[cat] || cat;
   };
+
+  const categories = [
+    { id: 'All', label: 'All', icon: Wrench },
+    ...canonicalCategoryNames.map((name) => ({
+      id: name,
+      label: getCategoryShort(name),
+      icon: getCategoryIconForName(name)
+    }))
+  ];
 
   const getComplaintScope = (cmp) => {
     const loc = (cmp.location || '').toLowerCase();
