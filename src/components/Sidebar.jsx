@@ -21,11 +21,14 @@ export const Sidebar = () => {
     currentUser,
     complaints,
     registrationRequests,
+    flatTenancies,
     logout
   } = useRwa();
 
   const openComplaintsCount = (complaints || []).filter(c => ['Submitted', 'Assigned', 'In Progress'].includes(c.status)).length;
-  const pendingApprovalsCount = (registrationRequests || []).filter(r => r.status === 'Pending').length;
+  const pendingApprovalsCount =
+    (registrationRequests || []).filter(r => r.status === 'Pending').length +
+    (flatTenancies || []).filter(t => t.status === 'Pending').length;
 
   const isTabActive = (itemId) => {
     if (activeTab === itemId) return true;

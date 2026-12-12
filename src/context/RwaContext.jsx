@@ -41,6 +41,7 @@ export const RwaProvider = ({ children }) => {
   // ── Static/unbacked states (no backend endpoint yet) ─────────────────────
   const [residents, setResidents] = useState([]);
   const [registrationRequests, setRegistrationRequests] = useState([]);
+  const [flatTenancies, setFlatTenancies] = useState([]);
   const [facilities, setFacilities] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [financeSummary, setFinanceSummary] = useState(null);
@@ -88,6 +89,7 @@ export const RwaProvider = ({ children }) => {
         duesRes,
         financeRes,
         registrationsRes,
+        tenanciesRes,
         governanceRes,
         portalUsersRes,
         categoriesRes,
@@ -105,6 +107,7 @@ export const RwaProvider = ({ children }) => {
         rwaApi.getMaintenanceDues(),
         rwaApi.getFinanceSummary(),
         rwaApi.getRegistrationRequests(),
+        rwaApi.getFlatTenancies(),
         rwaApi.getGovernanceMembers(),
         rwaApi.getPortalUsers(),
         rwaApi.getServiceCategories(),
@@ -221,6 +224,9 @@ export const RwaProvider = ({ children }) => {
       }
       if (registrationsRes.status === 'fulfilled' && Array.isArray(registrationsRes.value)) {
         setRegistrationRequests(registrationsRes.value);
+      }
+      if (tenanciesRes.status === 'fulfilled' && Array.isArray(tenanciesRes.value)) {
+        setFlatTenancies(tenanciesRes.value);
       }
       const getRoleHierarchyRank = (roleStr = '') => {
         const r = roleStr.trim().toLowerCase();
@@ -485,6 +491,34 @@ export const RwaProvider = ({ children }) => {
     }
   }, [currentUser, showToast]);
 
+  const approveRequest = useCallback((id, notes) => {
+    return updateRegistrationRequest(id, { status: 'Approved', notes });
+  }, [updateRegistrationRequest]);
+
+  const rejectRequest = useCallback((id, notes) => {
+    return updateRegistrationRequest(id, { status: 'Rejected', notes });
+  }, [updateRegistrationRequest]);
+
+  const reviewFlatTenancy = useCallback(async (tenancyId, status, reviewNotes) => {
+    try {
+      await rwaApi.reviewFlatTenancy(tenancyId, {
+        status,
+        reviewedBy: currentUser?.name || 'RWA President',
+        reviewNotes: reviewNotes || null
+      });
+      await loadLiveData();
+      showToast(
+        status === 'Approved'
+          ? 'Tenant approved! Flat temporary ownership and all requests moved to the tenant.'
+          : 'Tenant request rejected.'
+      );
+      return { success: true };
+    } catch (err) {
+      showToast(err?.message || 'Failed to review tenant request.', 'error');
+      return { success: false };
+    }
+  }, [currentUser, loadLiveData, showToast]);
+
   const updateFacility = useCallback((id, updates) => {
     setFacilities(prev => prev.map(f => f.id === id ? { ...f, ...updates } : f));
   }, []);
@@ -642,6 +676,10 @@ export const RwaProvider = ({ children }) => {
     addRegistrationRequest,
     submitRegistration: addRegistrationRequest,
     updateRegistrationRequest,
+    approveRequest,
+    rejectRequest,
+    flatTenancies,
+    reviewFlatTenancy,
     facilities, setFacilities, updateFacility,
     bookings, addBooking, updateBooking, cancelBooking,
     financeSummary, setFinanceSummary,

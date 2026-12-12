@@ -441,6 +441,23 @@ export const rwaApi = {
     return payload?.data ?? payload;
   },
 
+  async getFlatTenancies(propertyId, status) {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const path = propertyId
+      ? `/api/Property/${encodeURIComponent(propertyId)}/tenancies${q}`
+      : `/api/Property/tenancies${q}`;
+    const payload = await webFetch(path);
+    const data = payload?.data ?? payload ?? [];
+    return Array.isArray(data) ? data : [];
+  },
+
+  async reviewFlatTenancy(tenancyId, body) {
+    const payload = await webFetch(`/api/Property/tenancies/${encodeURIComponent(tenancyId)}/review`, { method: 'PATCH', body });
+    return payload?.data ?? payload;
+  },
+
   async getGovernanceMembers(agencyId) {
     const path = agencyId
       ? `/api/Agency/${encodeURIComponent(agencyId)}/governance`
