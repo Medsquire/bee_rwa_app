@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
 import logoImg from '../assets/logo.jpg';
 import { StatusPill, ApartmentBadge, Modal } from '../components/CommonUI';
+import { formatDateTime12h } from '../utils/dateFormat';
 import { 
   Receipt, 
   Search, 
@@ -189,7 +190,7 @@ export const MaintenanceDues = () => {
                   </td>
                   <td><StatusPill status={due.status} /></td>
                   <td style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {due.mode || '—'} {due.paidDate ? `(${due.paidDate})` : ''}
+                    {due.mode || '—'} {due.paidDate ? `(${formatDateTime12h(due.paidDate)})` : ''}
                   </td>
                   <td>
                     {due.outstanding > 0 ? (
@@ -329,7 +330,7 @@ export const MaintenanceDues = () => {
                 </div>
                 <div>
                   <span style={{ color: 'var(--text-secondary)' }}>Payment Date:</span>
-                  <div style={{ fontWeight: 700 }}>{receiptData.date}</div>
+                  <div style={{ fontWeight: 700 }}>{formatDateTime12h(receiptData.date)}</div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--text-secondary)' }}>Resident:</span>

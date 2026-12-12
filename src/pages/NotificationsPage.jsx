@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
+import { formatDateTime12h } from '../utils/dateFormat';
 import { 
   Bell, 
   CheckCircle2, 
@@ -122,7 +123,7 @@ export const NotificationsPage = () => {
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px' }}>
                         <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Clock size={11} /> {notif.timestamp}
+                          <Clock size={11} /> {formatDateTime12h(notif.timestamp)}
                         </span>
 
                         {notif.actionTab && (

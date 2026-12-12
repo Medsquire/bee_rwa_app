@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { StatusPill, ApartmentBadge, Modal } from '../components/CommonUI';
+import { formatTimeRange12h } from '../utils/dateFormat';
 import { 
   Dumbbell, 
   Trees, 
@@ -118,7 +119,7 @@ export const FacilityOverview = () => {
                   <div>
                     <span style={{ color: 'var(--text-secondary)' }}>Operating Timings:</span>
                     <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
-                      <Clock size={13} style={{ color: 'var(--electric-blue)' }} /> {fac.hours}
+                      <Clock size={13} style={{ color: 'var(--electric-blue)' }} /> {formatTimeRange12h(fac.hours)}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>

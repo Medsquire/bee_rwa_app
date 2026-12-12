@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { PriorityBadge, Modal } from '../components/CommonUI';
+import { formatDateTime12h } from '../utils/dateFormat';
 import { 
   Megaphone, 
   Pin, 
@@ -31,20 +32,6 @@ const MONTH_NAMES_SHORT = [
 ];
 
 const DAYS_OF_WEEK_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-const formatDateTime12h = (val) => {
-  if (!val) return '-';
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return String(val);
-  return d.toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true
-  });
-};
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 

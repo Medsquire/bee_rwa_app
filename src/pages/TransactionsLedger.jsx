@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { StatusPill, ApartmentBadge, Modal } from '../components/CommonUI';
+import { formatDateTime12h } from '../utils/dateFormat';
 import { 
   ArrowLeftRight, 
   ArrowUpRight, 
@@ -208,7 +209,7 @@ export const TransactionsLedger = () => {
                     <span className="badge badge-neutral">{txn.category}</span>
                   </td>
                   <td><ApartmentBadge apartment={txn.apartment} /></td>
-                  <td style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>{txn.date}</td>
+                  <td style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>{formatDateTime12h(txn.date)}</td>
                   <td style={{ fontSize: '0.8125rem' }}>{txn.method}</td>
                   <td>
                     <span className={`badge ${txn.type === 'Income' ? 'badge-success' : 'badge-error'}`}>

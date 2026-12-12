@@ -1,17 +1,203 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { Modal } from '../components/CommonUI';
+import rwaApi, { resolveMediaUrl } from '../services/rwaApi';
 import {
   Phone,
   Mail,
   Search,
   UserPlus,
   Edit3,
-  Trash2,
   Copy,
   Check,
-  User
+  User,
+  Camera,
+  X
 } from 'lucide-react';
+
+const fileToDataUrl = (file) => new Promise((resolve) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+  reader.onerror = () => resolve('');
+  reader.readAsDataURL(file);
+});
+
+/**
+ * Renders a member's uploaded circular profile photo, falling back to initials if empty or broken.
+ */
+const MemberAvatar = ({ src, name, initials, fallbackColor }) => {
+  const resolvedSrc = resolveMediaUrl(src || '');
+  const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [resolvedSrc]);
+
+  if (resolvedSrc && !hasError) {
+    return (
+      <img
+        key={resolvedSrc}
+        src={resolvedSrc}
+        alt={name}
+        className="exact-tree-avatar"
+        onError={() => setHasError(true)}
+      />
+    );
+  }
+
+  return (
+    <div
+      className="exact-tree-avatar-fallback"
+      style={{ backgroundColor: fallbackColor }}
+    >
+      {initials}
+    </div>
+  );
+};
+
+/**
+ * Shared gallery image selector for adding and editing RWA council member profiles.
+ */
+const ProfileImagePicker = ({ value, onChange, onUploadingChange }) => {
+  const inputRef = useRef(null);
+  const [isUploading, setIsUploading] = useState(false);
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!(file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name))) {
+      return;
+    }
+
+    setIsUploading(true);
+    if (onUploadingChange) onUploadingChange(true);
+
+    const previewDataUrl = await fileToDataUrl(file);
+    if (previewDataUrl) {
+      onChange(previewDataUrl);
+    }
+
+    try {
+      const uploaded = await rwaApi.uploadFile(file);
+      const uploadedUrl = uploaded?.url || uploaded?.fileUrl || uploaded?.path || '';
+      if (uploadedUrl) {
+        onChange(uploadedUrl);
+      }
+    } catch {
+      // Keep embedded data URL fallback if upload service fails
+    } finally {
+      setIsUploading(false);
+      if (onUploadingChange) onUploadingChange(false);
+    }
+  };
+
+  return (
+    <div>
+      <label className="form-label" style={{ fontWeight: 600 }}>Profile Image</label>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange}
+        style={{ display: 'none' }}
+      />
+
+      {value ? (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '10px 12px',
+            border: '1px solid var(--border-color)',
+            borderRadius: 'var(--radius-md)',
+            backgroundColor: 'var(--bg-hover)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+            <img
+              src={value}
+              alt="Profile preview"
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '50%',
+                objectFit: 'cover',
+                border: '2px solid var(--electric-blue)',
+                flexShrink: 0
+              }}
+            />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                {isUploading ? 'Uploading image...' : 'Profile photo selected'}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                Loaded from device gallery
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={isUploading}
+              onClick={() => inputRef.current?.click()}
+            >
+              Change
+            </button>
+            <button
+              type="button"
+              title="Remove image"
+              disabled={isUploading}
+              onClick={() => onChange('')}
+              style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: '6px',
+                border: '1px solid var(--border-color)',
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--error)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer'
+              }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '10px',
+            padding: '14px 16px',
+            border: '1.5px dashed var(--border-color)',
+            borderRadius: 'var(--radius-md)',
+            backgroundColor: 'var(--bg-hover)',
+            color: 'var(--text-secondary)',
+            cursor: 'pointer',
+            fontSize: '0.8125rem',
+            fontWeight: 600,
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <Camera size={18} style={{ color: 'var(--electric-blue)' }} />
+          <span>Choose profile image from gallery (PNG, JPG)</span>
+        </button>
+      )}
+    </div>
+  );
+};
 
 const RWA_ROLES = [
   'President',
@@ -110,7 +296,6 @@ export const UsersDirectory = () => {
     selectedApartment,
     addCouncilUser,
     updateCouncilUser,
-    deleteCouncilUser,
     showToast
   } = useRwa();
 
@@ -121,6 +306,7 @@ export const UsersDirectory = () => {
   // Modal States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const [isImageUploading, setIsImageUploading] = useState(false);
 
   // New User Form State
   const [newUser, setNewUser] = useState({
@@ -202,45 +388,38 @@ export const UsersDirectory = () => {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleAddSubmit = (e) => {
+  const handleAddSubmit = async (e) => {
     e.preventDefault();
     if (!newUser.name.trim() || !newUser.phone.trim() || !newUser.email.trim()) {
       alert('Please fill out Name, Phone Number, and Email.');
       return;
     }
 
-    const defaultAvatars = {
-      President: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=240&auto=format&fit=crop&q=80',
-      'Vice President': 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=240&auto=format&fit=crop&q=80',
-      Executive: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=240&auto=format&fit=crop&q=80',
-      Secretary: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=240&auto=format&fit=crop&q=80',
-      Treasurer: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=240&auto=format&fit=crop&q=80'
-    };
+    const finalImage = newUser.image.trim();
 
-    const finalImage = newUser.image.trim() || defaultAvatars[newUser.role] || defaultAvatars.Executive;
-
-    addCouncilUser({
+    await addCouncilUser({
       ...newUser,
+      tower: selectedAptTab !== 'All' ? selectedAptTab : (newUser.tower || apartmentTabs[0] || 'Golden Apartment'),
       image: finalImage
     });
 
     setIsAddModalOpen(false);
     setNewUser({
       name: '',
-      role: 'Executive',
+      role: 'Executive Committee Member',
       phone: '',
       email: '',
       image: '',
-      tower: 'Golden Tower 1',
-      flat: 'GT1-101',
-      term: '2025 - 2027'
+      tower: selectedAptTab !== 'All' ? selectedAptTab : (apartmentTabs[0] || 'Golden Apartment'),
+      flat: 'T1-101',
+      term: '2026 - 2028'
     });
   };
 
-  const handleEditSubmit = (e) => {
+  const handleEditSubmit = async (e) => {
     e.preventDefault();
     if (!editingUser) return;
-    updateCouncilUser(editingUser.id, editingUser);
+    await updateCouncilUser(editingUser.id, editingUser);
     setEditingUser(null);
   };
 
@@ -272,28 +451,12 @@ export const UsersDirectory = () => {
         {/* Card Body: Round Avatar + Name & Contacts */}
         <div className="exact-tree-body">
           {/* Avatar */}
-          {user.image ? (
-            <img
-              src={user.image}
-              alt={user.name}
-              className="exact-tree-avatar"
-              onError={(e) => {
-                e.target.style.display = 'none';
-                if (e.target.nextSibling) {
-                  e.target.nextSibling.style.display = 'flex';
-                }
-              }}
-            />
-          ) : null}
-          <div
-            className="exact-tree-avatar-fallback"
-            style={{
-              display: user.image ? 'none' : 'flex',
-              backgroundColor: theme.color
-            }}
-          >
-            {getInitials(user.name)}
-          </div>
+          <MemberAvatar
+            src={user.image}
+            name={user.name}
+            initials={getInitials(user.name)}
+            fallbackColor={theme.color}
+          />
 
           {/* Details */}
           <div className="exact-tree-info">
@@ -581,7 +744,7 @@ export const UsersDirectory = () => {
       >
         <form onSubmit={handleAddSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
-            <label className="form-label" style={{ fontWeight: 600 }}>Full Name *</label>
+            <label className="form-label" style={{ fontWeight: 600 }}>Full Name <span className="required">*</span></label>
             <input
               type="text"
               className="form-control"
@@ -593,7 +756,7 @@ export const UsersDirectory = () => {
           </div>
 
           <div>
-            <label className="form-label" style={{ fontWeight: 600 }}>Hierarchy Role *</label>
+            <label className="form-label" style={{ fontWeight: 600 }}>Hierarchy Role <span className="required">*</span></label>
             <select
               className="form-control"
               value={newUser.role}
@@ -607,7 +770,7 @@ export const UsersDirectory = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>Phone Number *</label>
+              <label className="form-label" style={{ fontWeight: 600 }}>Phone Number <span className="required">*</span></label>
               <input
                 type="text"
                 className="form-control"
@@ -618,7 +781,7 @@ export const UsersDirectory = () => {
               />
             </div>
             <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>Email Address *</label>
+              <label className="form-label" style={{ fontWeight: 600 }}>Email Address <span className="required">*</span></label>
               <input
                 type="email"
                 className="form-control"
@@ -630,16 +793,11 @@ export const UsersDirectory = () => {
             </div>
           </div>
 
-          <div>
-            <label className="form-label" style={{ fontWeight: 600 }}>Profile Image URL</label>
-            <input
-              type="url"
-              className="form-control"
-              placeholder="https://images.unsplash.com/... (Leave blank for default)"
-              value={newUser.image}
-              onChange={(e) => setNewUser({ ...newUser, image: e.target.value })}
-            />
-          </div>
+          <ProfileImagePicker
+            value={newUser.image}
+            onChange={(imgUrl) => setNewUser((prev) => ({ ...prev, image: imgUrl }))}
+            onUploadingChange={setIsImageUploading}
+          />
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
             <button
@@ -652,8 +810,9 @@ export const UsersDirectory = () => {
             <button
               type="submit"
               className="btn btn-primary"
+              disabled={isImageUploading}
             >
-              Save Member
+              {isImageUploading ? 'Uploading...' : 'Save Member'}
             </button>
           </div>
         </form>
@@ -668,7 +827,7 @@ export const UsersDirectory = () => {
         >
           <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>Full Name</label>
+              <label className="form-label" style={{ fontWeight: 600 }}>Full Name <span className="required">*</span></label>
               <input
                 type="text"
                 className="form-control"
@@ -693,7 +852,7 @@ export const UsersDirectory = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
-                <label className="form-label" style={{ fontWeight: 600 }}>Phone Number</label>
+                <label className="form-label" style={{ fontWeight: 600 }}>Phone Number <span className="required">*</span></label>
                 <input
                   type="text"
                   className="form-control"
@@ -703,7 +862,7 @@ export const UsersDirectory = () => {
                 />
               </div>
               <div>
-                <label className="form-label" style={{ fontWeight: 600 }}>Email Address</label>
+                <label className="form-label" style={{ fontWeight: 600 }}>Email Address <span className="required">*</span></label>
                 <input
                   type="email"
                   className="form-control"
@@ -714,45 +873,27 @@ export const UsersDirectory = () => {
               </div>
             </div>
 
-            <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>Profile Image URL</label>
-              <input
-                type="url"
-                className="form-control"
-                value={editingUser.image || ''}
-                onChange={(e) => setEditingUser({ ...editingUser, image: e.target.value })}
-              />
-            </div>
+            <ProfileImagePicker
+              value={editingUser.image || ''}
+              onChange={(imgUrl) => setEditingUser((prev) => (prev ? { ...prev, image: imgUrl } : prev))}
+              onUploadingChange={setIsImageUploading}
+            />
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ color: 'var(--error)' }}
-                onClick={() => {
-                  if (window.confirm(`Remove ${editingUser.name} from the hierarchy?`)) {
-                    deleteCouncilUser(editingUser.id);
-                    setEditingUser(null);
-                  }
-                }}
+                onClick={() => setEditingUser(null)}
               >
-                <Trash2 size={14} style={{ marginRight: '6px' }} /> Remove Member
+                Cancel
               </button>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditingUser(null)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                >
-                  Update
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={isImageUploading}
+              >
+                {isImageUploading ? 'Uploading...' : 'Update'}
+              </button>
             </div>
           </form>
         </Modal>

@@ -330,6 +330,22 @@ export const rwaApi = {
     return payload?.data ?? payload;
   },
 
+  async addRwaCommitteeMember(propertyId, body) {
+    const payload = await webFetch(`/api/Property/${encodeURIComponent(propertyId)}/rwa/committee`, {
+      method: 'POST',
+      body
+    });
+    return payload?.data ?? payload;
+  },
+
+  async updateRwaCommitteeMember(propertyId, memberId, body) {
+    const payload = await webFetch(`/api/Property/${encodeURIComponent(propertyId)}/rwa/committee/${encodeURIComponent(memberId)}`, {
+      method: 'PUT',
+      body
+    });
+    return payload?.data ?? payload;
+  },
+
   async getPropertyBlocks(propertyId) {
     const payload = await webFetch(`/api/Property/${encodeURIComponent(propertyId)}/blocks`);
     const data = payload?.data ?? payload ?? {};

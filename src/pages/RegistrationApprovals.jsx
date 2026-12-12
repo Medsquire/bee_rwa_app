@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ApartmentBadge, StatusPill, Modal } from '../components/CommonUI';
+import { formatDateTime12h } from '../utils/dateFormat';
 import { 
   UserCheck, 
   CheckCircle2, 
@@ -324,7 +325,7 @@ export const RegistrationApprovals = () => {
                       </div>
                     </td>
                     <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                      {req.submittedAt}
+                      {formatDateTime12h(req.submittedAt)}
                     </td>
                     <td><StatusPill status={req.status} /></td>
                     <td>
@@ -507,12 +508,12 @@ export const RegistrationApprovals = () => {
                 </div>
                 {selectedReq.approvedBy && (
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Authorizer: {selectedReq.approvedBy} on {selectedReq.approvedAt}
+                    Authorizer: {selectedReq.approvedBy} on {formatDateTime12h(selectedReq.approvedAt)}
                   </div>
                 )}
                 {selectedReq.rejectedBy && (
                   <div style={{ fontSize: '0.75rem', color: 'var(--error)', marginTop: '2px' }}>
-                    Rejected by: {selectedReq.rejectedBy} on {selectedReq.rejectedAt}
+                    Rejected by: {selectedReq.rejectedBy} on {formatDateTime12h(selectedReq.rejectedAt)}
                   </div>
                 )}
                 <div style={{ fontSize: '0.75rem', marginTop: '6px', fontStyle: 'italic' }}>

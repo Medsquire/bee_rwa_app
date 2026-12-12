@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRwa } from '../context/RwaContext';
+import { formatDateTime12h } from '../utils/dateFormat';
 import { 
   Moon, 
   Sun, 
@@ -329,7 +330,7 @@ export const Header = () => {
                           color: 'var(--text-muted)',
                           marginTop: '4px'
                         }}>
-                          {notif.timestamp}
+                          {formatDateTime12h(notif.timestamp)}
                         </div>
                       </div>
 

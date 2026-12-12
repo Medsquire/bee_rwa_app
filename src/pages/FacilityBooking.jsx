@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ApartmentBadge, StatusPill } from '../components/CommonUI';
+import { formatDateTime12h, formatTimeRange12h } from '../utils/dateFormat';
 import { 
   Calendar, 
   Clock, 
@@ -96,11 +97,11 @@ export const FacilityBooking = () => {
         <div style={{ backgroundColor: 'var(--bg-hover)', padding: '16px', borderRadius: 'var(--radius-md)', textAlign: 'left', marginBottom: '24px', fontSize: '0.8125rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
             <span style={{ color: 'var(--text-secondary)' }}>Reserved Date:</span>
-            <strong>{confirmationBooking.date}</strong>
+            <strong>{formatDateTime12h(confirmationBooking.date)}</strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
             <span style={{ color: 'var(--text-secondary)' }}>Time Slot:</span>
-            <strong style={{ color: 'var(--electric-blue)' }}>{confirmationBooking.timeSlot}</strong>
+            <strong style={{ color: 'var(--electric-blue)' }}>{formatTimeRange12h(confirmationBooking.timeSlot)}</strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
             <span style={{ color: 'var(--text-secondary)' }}>Booked By:</span>
@@ -282,7 +283,7 @@ export const FacilityBooking = () => {
                     }}
                     title={isBooked ? 'This slot has already been reserved by another resident' : 'Available for booking'}
                   >
-                    <div>{slot}</div>
+                    <div>{formatTimeRange12h(slot)}</div>
                     <div style={{ fontSize: '0.625rem', marginTop: '2px', fontWeight: 600 }}>
                       {isBooked ? 'OCCUPIED' : isSelected ? 'SELECTED' : 'AVAILABLE'}
                     </div>

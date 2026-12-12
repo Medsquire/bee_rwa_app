@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { StatusPill, ApartmentBadge, EmptyState } from '../components/CommonUI';
+import { formatDateTime12h, formatTimeRange12h } from '../utils/dateFormat';
 import { 
   Bookmark, 
   Calendar, 
@@ -99,11 +100,11 @@ export const MyBookings = () => {
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Calendar size={14} style={{ color: 'var(--electric-blue)' }} />
-                    <span>Date: <strong>{bk.date}</strong></span>
+                    <span>Date: <strong>{formatDateTime12h(bk.date)}</strong></span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Clock size={14} style={{ color: 'var(--cyan-blue)' }} />
-                    <span>Slot: <strong>{bk.timeSlot}</strong></span>
+                    <span>Slot: <strong>{formatTimeRange12h(bk.timeSlot)}</strong></span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Users size={14} style={{ color: 'var(--text-muted)' }} />

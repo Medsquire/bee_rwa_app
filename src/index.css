@@ -358,9 +358,18 @@ h1 {
   margin-bottom: 6px;
   color: var(--text-primary);
 }
+.form-label.required {
+  color: var(--text-primary);
+}
+span.required,
 .form-label .required {
   color: var(--error);
   margin-left: 2px;
+}
+.form-label.required::after {
+  content: '*';
+  color: var(--error);
+  margin-left: 3px;
 }
 .form-control {
   width: 100%;

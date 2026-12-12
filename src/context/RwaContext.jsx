@@ -274,15 +274,19 @@ export const RwaProvider = ({ children }) => {
         rwaDetailsList.forEach((res, idx) => {
           if (res.status !== 'fulfilled' || !res.value) return;
           const rwa = res.value;
+          const propId = propsRes.value[idx]?.id || '';
           const propName = propsRes.value[idx]?.name || rwa.name || '';
           if (Array.isArray(rwa.committee) && rwa.committee.length > 0) {
             rwa.committee.forEach((cm) => {
               rawMembers.push({
-                id: `rwa-cm-${rwa.id || idx}-${cm.id || cm.email || cm.name}`,
+                id: `rwa-cm-${propId || idx}-${cm.id || cm.email || cm.name}`,
+                propertyId: cm.propertyId || propId,
+                memberId: cm.id || '',
                 name: cm.name || '',
                 role: cm.role || 'Committee Member',
                 phone: cm.phone || '',
                 email: cm.email || '',
+                image: resolveMediaUrl(cm.imageUrl || cm.image || cm.photoUrl || ''),
                 tower: propName,
                 flat: cm.flat || ''
               });
@@ -619,26 +623,37 @@ export const RwaProvider = ({ children }) => {
 
   const addCouncilUser = useCallback(async (userData) => {
     try {
-      const saved = await rwaApi.saveGovernanceMember({
-        propertyId: apartments[0]?.id || null,
-        propertyName: userData.tower || apartments[0]?.name || '',
-        level: 'RWA',
-        blockCode: userData.tower || '',
+      const targetApt = apartments.find((a) => a.name === userData.tower) || apartments[0];
+      const targetPropertyId = userData.propertyId || targetApt?.id;
+      if (!targetPropertyId) {
+        throw new Error('Apartment property ID not found.');
+      }
+
+      const saved = await rwaApi.addRwaCommitteeMember(targetPropertyId, {
         name: userData.name,
         role: userData.role,
-        email: userData.email,
-        phone: userData.phone,
-        office: userData.flat || ''
+        flat: userData.flat || '',
+        phone: userData.phone || '',
+        email: userData.email || '',
+        imageUrl: userData.image || null
       });
+
+      const memberId = saved?.id || `${Date.now()}`;
       const normalized = {
         ...userData,
-        ...(saved || {}),
-        id: saved?.id || `council-${Date.now()}`,
-        tower: saved?.propertyName || userData.tower || '',
-        flat: saved?.office || userData.flat || ''
+        id: `rwa-cm-${targetPropertyId}-${memberId}`,
+        propertyId: saved?.propertyId || targetPropertyId,
+        memberId,
+        name: saved?.name || userData.name,
+        role: saved?.role || userData.role,
+        phone: saved?.phone || userData.phone || '',
+        email: saved?.email || userData.email || '',
+        image: resolveMediaUrl(saved?.imageUrl || userData.image || ''),
+        tower: targetApt?.name || userData.tower || '',
+        flat: saved?.flat || userData.flat || ''
       };
       setCouncilUsers(prev => [normalized, ...prev]);
-      showToast('Committee member added to SQL.');
+      showToast('Committee member saved to SQL.');
       return normalized;
     } catch (err) {
       showToast(err?.message || 'Failed to add committee member.', 'error');
@@ -648,24 +663,38 @@ export const RwaProvider = ({ children }) => {
 
   const updateCouncilUser = useCallback(async (id, updates) => {
     try {
-      const saved = await rwaApi.saveGovernanceMember({
-        id: String(id),
-        propertyId: apartments[0]?.id || null,
-        propertyName: updates.tower || '',
-        level: 'RWA',
-        blockCode: updates.tower || '',
+      const existing = councilUsers.find((u) => u.id === id);
+      const targetApt = apartments.find((a) => a.name === (updates.tower || existing?.tower)) || apartments[0];
+      const targetPropertyId = updates.propertyId || existing?.propertyId || targetApt?.id;
+      const targetMemberId = updates.memberId || existing?.memberId || String(id).split('-').pop();
+
+      const saved = await rwaApi.updateRwaCommitteeMember(targetPropertyId, targetMemberId, {
         name: updates.name,
         role: updates.role,
-        email: updates.email,
-        phone: updates.phone,
-        office: updates.flat || ''
+        flat: updates.flat || '',
+        phone: updates.phone || '',
+        email: updates.email || '',
+        imageUrl: updates.image || null
       });
-      setCouncilUsers(prev => prev.map(u => u.id === id ? { ...u, ...updates, ...(saved || {}) } : u));
+
+      const resolvedImage = resolveMediaUrl(saved?.imageUrl ?? updates.image ?? '');
+      setCouncilUsers(prev => prev.map(u => u.id === id ? {
+        ...u,
+        ...updates,
+        propertyId: saved?.propertyId || targetPropertyId,
+        memberId: saved?.id || targetMemberId,
+        name: saved?.name ?? updates.name,
+        role: saved?.role ?? updates.role,
+        phone: saved?.phone ?? updates.phone,
+        email: saved?.email ?? updates.email,
+        flat: saved?.flat ?? updates.flat,
+        image: resolvedImage
+      } : u));
       showToast('Committee member updated in SQL.');
     } catch (err) {
       showToast(err?.message || 'Failed to update committee member.', 'error');
     }
-  }, [apartments, showToast]);
+  }, [apartments, councilUsers, showToast]);
 
   const deleteCouncilUser = useCallback(async (id) => {
     try {

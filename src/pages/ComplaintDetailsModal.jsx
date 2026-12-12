@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { Modal, StatusPill, PriorityBadge, ApartmentBadge } from '../components/CommonUI';
+import { formatDateTime12h } from '../utils/dateFormat';
 import { 
   AlertTriangle, 
   Clock, 
@@ -458,20 +459,6 @@ export const isComplaintApproved = (complaint) => {
     complaint.dispatchedToAgentApp ||
     complaint.status === 'Approved'
   );
-};
-
-const formatDateTime12h = (val) => {
-  if (!val) return '-';
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return String(val);
-  return d.toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true
-  });
 };
 
 export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
@@ -1171,7 +1158,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               {/* Field 1: Place Name * (Searchable Dropdown) */}
               <div className="form-group" style={{ marginBottom: 0, position: 'relative' }} ref={placeDropdownRef}>
                 <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                  Field 1: Place Name *
+                  Field 1: Place Name <span className="required">*</span>
                 </label>
                 <button
                   type="button"
@@ -1335,7 +1322,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
             {placeName === 'Other' && (
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
-                  Custom Place Name *
+                  Custom Place Name <span className="required">*</span>
                 </label>
                 <input
                   type="text"
@@ -1359,7 +1346,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
             {asset === 'Other' && relevantAssets.length > 0 && (
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
-                  Custom Exact Asset Name *
+                  Custom Exact Asset Name <span className="required">*</span>
                 </label>
                 <input
                   type="text"
@@ -1433,7 +1420,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               {/* Category Dropdown */}
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                  Issue Category *
+                  Issue Category <span className="required">*</span>
                 </label>
                 <select
                   className="form-control"
@@ -1457,7 +1444,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               {/* Dependent Issue Type Dropdown */}
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                  Issue Type *
+                  Issue Type <span className="required">*</span>
                 </label>
                 <select
                   className="form-control"
@@ -1483,7 +1470,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
             {category === 'Other' && (
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
-                  Custom Category Name *
+                  Custom Category Name <span className="required">*</span>
                 </label>
                 <input
                   type="text"
@@ -1507,7 +1494,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
             {issueType === 'Other' && (
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
-                  Custom Issue Type Details *
+                  Custom Issue Type Details <span className="required">*</span>
                 </label>
                 <input
                   type="text"
@@ -1758,7 +1745,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)' }}>Registered:</span>{' '}
-                <strong style={{ color: 'var(--text-primary)' }}>{complaint.createdAt}</strong>
+                <strong style={{ color: 'var(--text-primary)' }}>{formatDateTime12h(complaint.createdAt)}</strong>
               </div>
             </div>
 
@@ -1786,7 +1773,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                     boxShadow: '0 0 0 3px #FFFFFF'
                   }} />
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 600 }}>{h.timestamp}</span>
+                    <span style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 600 }}>{formatDateTime12h(h.timestamp)}</span>
                     <span className="badge badge-neutral" style={{ fontSize: '0.65rem' }}>{h.author}</span>
                   </div>
                   <p style={{ fontSize: '0.82rem', color: '#1E293B', margin: '3px 0 0', lineHeight: 1.45 }}>
@@ -1899,7 +1886,7 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
       desc: currentStage === 1
         ? `Submitted by ${complaint.submittedBy || 'Resident'} (${complaint.submittedByRole || 'Resident'}). Awaiting RWA review.`
         : `Submitted by ${complaint.submittedBy || 'Resident'} (${complaint.submittedByRole || 'Resident'})`,
-      time: complaint.createdAt || 'Registered',
+      time: complaint.createdAt ? formatDateTime12h(complaint.createdAt) : 'Registered',
       done: currentStage > 1,
       active: currentStage === 1
     },
@@ -1908,7 +1895,7 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
       desc: currentStage >= 2 
         ? 'Approved by RWA Management & sent to Agency App'
         : 'Waiting for RWA Management review & dispatch',
-      time: currentStage >= 2 ? (complaint.updatedAt || 'Approved') : 'Pending',
+      time: currentStage >= 2 ? (complaint.updatedAt ? formatDateTime12h(complaint.updatedAt) : 'Approved') : 'Pending',
       done: currentStage > 2,
       active: currentStage === 2
     },
@@ -1918,7 +1905,9 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
         ? `Assigned to ${complaint.assignedAgencyName || complaint.assignedAgency?.agencyName || (complaint.assignedTo && complaint.assignedTo !== 'Unassigned' ? complaint.assignedTo : 'Agency')}`
         : 'Pending agency assignment',
       time: currentStage >= 3
-        ? (complaint.assignedAt || complaint.assignedAgency?.routedAt || 'Assigned')
+        ? ((complaint.assignedAt || complaint.assignedAgency?.routedAt)
+          ? formatDateTime12h(complaint.assignedAt || complaint.assignedAgency?.routedAt)
+          : 'Assigned')
         : 'Pending',
       done: currentStage > 3,
       active: currentStage === 3
@@ -1926,7 +1915,7 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
     ...(isOnHold ? [{
       title: 'On Hold',
       desc: complaint.holdReason || 'Work has been delayed and is temporarily on hold',
-      time: complaint.updatedAt || 'On Hold',
+      time: complaint.updatedAt ? formatDateTime12h(complaint.updatedAt) : 'On Hold',
       done: false,
       active: true
     }] : []),
@@ -1944,7 +1933,7 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
       desc: currentStage >= resolvedStage
         ? 'Work completed, tested, and marked resolved' 
         : 'Pending inspection & sign-off',
-      time: currentStage >= resolvedStage ? (complaint.updatedAt || 'Resolved') : 'Pending',
+      time: currentStage >= resolvedStage ? (complaint.updatedAt ? formatDateTime12h(complaint.updatedAt) : 'Resolved') : 'Pending',
       done: currentStage > resolvedStage,
       active: currentStage === resolvedStage
     },
@@ -1953,7 +1942,7 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
       desc: currentStage === closedStage
         ? 'Resident verified resolution and ticket permanently closed' 
         : 'Pending resident verification & final closure',
-      time: currentStage === closedStage ? (complaint.updatedAt || 'Closed') : 'Pending Verification',
+      time: currentStage === closedStage ? (complaint.updatedAt ? formatDateTime12h(complaint.updatedAt) : 'Closed') : 'Pending Verification',
       done: currentStage === closedStage,
       active: false
     }
@@ -1969,7 +1958,7 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
           <span>Complaint Tracking</span>
         </div>
       }
-      subtitle={`Ticket #${complaint.id} • ${currentCat} • Registered: ${complaint.createdAt}`}
+      subtitle={`Ticket #${complaint.id} • ${currentCat} • Registered: ${formatDateTime12h(complaint.createdAt)}`}
       maxWidth="620px"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
