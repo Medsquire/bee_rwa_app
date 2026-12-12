@@ -1047,6 +1047,36 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 <span>Verified Evidence Photo • High Resolution</span>
               </div>
             </div>
+
+            {Array.isArray(complaint.attachments) && complaint.attachments.length > 1 && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+                {complaint.attachments.map((att, idx) => {
+                  const attUrl = att?.url || att?.photoUrl || '';
+                  if (!attUrl) return null;
+                  const active = currentPhoto === attUrl;
+                  return (
+                    <button
+                      key={att.attachmentId || att.id || idx}
+                      type="button"
+                      onClick={() => setCurrentPhoto(attUrl)}
+                      style={{
+                        padding: 0,
+                        width: '64px',
+                        height: '48px',
+                        borderRadius: '6px',
+                        overflow: 'hidden',
+                        border: active ? '2px solid var(--electric-blue)' : '1px solid var(--border-color)',
+                        cursor: 'pointer',
+                        backgroundColor: '#0F172A'
+                      }}
+                      title={att.fileName || `Photo ${idx + 1}`}
+                    >
+                      <img src={attUrl} alt={att.fileName || `Attachment ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* 2. DESCRIPTION */}

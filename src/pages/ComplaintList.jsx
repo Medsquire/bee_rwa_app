@@ -487,7 +487,6 @@ export const ComplaintList = () => {
               <tr style={{ borderBottom: '1px solid var(--border-color, #E2E8F0)', backgroundColor: 'var(--bg-hover, #F8FAFC)' }}>
                 <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', width: '50px', textAlign: 'center' }}>S.NO</th>
                 <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>CATEGORY</th>
-                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>FLOOR</th>
                 <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>LOCATION</th>
                 <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>ASSIGNED TECHNICIAN</th>
                 <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>STATUS</th>
@@ -498,7 +497,7 @@ export const ComplaintList = () => {
             <tbody>
               {filteredComplaints.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '24px', color: '#64748B', fontSize: '0.8rem' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#64748B', fontSize: '0.8rem' }}>
                     No complaints match your criteria.
                   </td>
                 </tr>
@@ -559,29 +558,20 @@ export const ComplaintList = () => {
                         </div>
                       </td>
 
-                      {/* FLOOR */}
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
-                        <span style={{
-                          backgroundColor: 'var(--bg-hover, #F8FAFC)',
-                          border: '1px solid var(--border-color, #E2E8F0)',
-                          color: 'var(--text-primary)',
-                          padding: '2px 7px',
-                          borderRadius: '5px',
-                          fontWeight: 600,
-                          fontSize: '0.72rem',
-                          display: 'inline-block'
-                        }}>
-                          {getComplaintFloor(cmp)}
-                        </span>
-                      </td>
-
                       {/* LOCATION */}
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '8px 10px', maxWidth: '280px' }}>
                         <div style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {cmp.apartment || 'Community'}
+                          {[
+                            cmp.apartment || 'Community',
+                            cmp.tower && cmp.tower !== cmp.apartment ? cmp.tower : '',
+                            cmp.flatNumber ? `Flat ${cmp.flatNumber}` : ''
+                          ].filter(Boolean).join(' • ')}
                         </div>
-                        <div style={{ fontSize: '0.675rem', color: 'var(--text-muted)', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {cmp.location}
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', lineHeight: 1.35, marginTop: '2px', whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                          {[
+                            cmp.location && cmp.location !== cmp.tower ? cmp.location : '',
+                            cmp.title && cmp.title !== cmp.location ? cmp.title : ''
+                          ].filter(Boolean).join(' — ') || cmp.complaintScope || 'Common Area'}
                         </div>
                       </td>
 
@@ -593,8 +583,8 @@ export const ComplaintList = () => {
                             <span>{cmp.assignedTo.split('(')[0].trim()}</span>
                           </div>
                         ) : (
-                          <span style={{ fontSize: '0.7rem', color: '#EA580C', fontWeight: 600, backgroundColor: '#FFF7ED', padding: '1px 6px', borderRadius: '4px' }}>
-                            Needs Dispatch
+                          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                            -
                           </span>
                         )}
                       </td>
@@ -635,44 +625,88 @@ export const ComplaintList = () => {
 
                       {/* IMAGE */}
                       <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        <div
-                          onClick={() => setSelectedComplaint(cmp)}
-                          style={{
-                            width: '42px',
-                            height: '32px',
-                            borderRadius: '6px',
-                            overflow: 'hidden',
-                            cursor: 'pointer',
-                            display: 'inline-block',
-                            border: '1.5px solid #CBD5E1',
-                            boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-                            transition: 'all 0.15s ease',
-                            backgroundColor: '#0F172A',
-                            verticalAlign: 'middle'
-                          }}
-                          title="Click to view full work order popup"
-                          onMouseEnter={e => {
-                            e.currentTarget.style.transform = 'scale(1.1)';
-                            e.currentTarget.style.borderColor = '#2563EB';
-                            e.currentTarget.style.boxShadow = '0 4px 10px rgba(37, 99, 235, 0.25)';
-                          }}
-                          onMouseLeave={e => {
-                            e.currentTarget.style.transform = 'scale(1.0)';
-                            e.currentTarget.style.borderColor = '#CBD5E1';
-                            e.currentTarget.style.boxShadow = '0 1px 3px rgba(0,0,0,0.06)';
-                          }}
-                        >
-                          <img
-                            src={cmp.photoUrl || (SAMPLE_ISSUE_PHOTOS && SAMPLE_ISSUE_PHOTOS[cmp.category]) || 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=400&q=80'}
-                            alt={cmp.title}
-                            style={{
-                              width: '100%',
-                              height: '100%',
-                              objectFit: 'cover',
-                              display: 'block'
-                            }}
-                          />
-                        </div>
+                        {(() => {
+                          const uploadedCount = Array.isArray(cmp.attachments) ? cmp.attachments.length : 0;
+                          const firstImg = (uploadedCount > 0 ? cmp.attachments[0]?.url : '') ||
+                            cmp.photoUrl ||
+                            (SAMPLE_ISSUE_PHOTOS && SAMPLE_ISSUE_PHOTOS[cmp.category]) ||
+                            'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=400&q=80';
+
+                          return (
+                            <div
+                              onClick={() => setSelectedComplaint(cmp)}
+                              style={{
+                                position: 'relative',
+                                width: '44px',
+                                height: '34px',
+                                cursor: 'pointer',
+                                display: 'inline-block',
+                                verticalAlign: 'middle'
+                              }}
+                              title="Click to view full work order popup"
+                            >
+                              <div
+                                style={{
+                                  width: '100%',
+                                  height: '100%',
+                                  borderRadius: '6px',
+                                  overflow: 'hidden',
+                                  border: '1.5px solid #CBD5E1',
+                                  boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+                                  transition: 'all 0.15s ease',
+                                  backgroundColor: '#0F172A'
+                                }}
+                                onMouseEnter={e => {
+                                  e.currentTarget.style.transform = 'scale(1.08)';
+                                  e.currentTarget.style.borderColor = '#2563EB';
+                                  e.currentTarget.style.boxShadow = '0 4px 10px rgba(37, 99, 235, 0.25)';
+                                }}
+                                onMouseLeave={e => {
+                                  e.currentTarget.style.transform = 'scale(1.0)';
+                                  e.currentTarget.style.borderColor = '#CBD5E1';
+                                  e.currentTarget.style.boxShadow = '0 1px 3px rgba(0,0,0,0.06)';
+                                }}
+                              >
+                                <img
+                                  src={firstImg}
+                                  alt={cmp.title}
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    objectFit: 'cover',
+                                    display: 'block'
+                                  }}
+                                />
+                              </div>
+
+                              {uploadedCount > 0 && (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    top: '-6px',
+                                    right: '-6px',
+                                    minWidth: '17px',
+                                    height: '17px',
+                                    padding: '0 4px',
+                                    borderRadius: '9999px',
+                                    backgroundColor: '#DC2626',
+                                    color: '#FFFFFF',
+                                    fontSize: '0.625rem',
+                                    fontWeight: 800,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    border: '1.5px solid #FFFFFF',
+                                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                                    lineHeight: 1
+                                  }}
+                                >
+                                  {uploadedCount}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* ACTION */}

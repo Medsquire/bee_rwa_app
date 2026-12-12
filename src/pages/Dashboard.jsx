@@ -843,11 +843,9 @@ export const Dashboard = () => {
 
               const priorityStyles = {
                 'Urgent': { bg: theme === 'dark' ? 'rgba(239, 68, 68, 0.2)' : '#FEF2F2', text: '#EF4444', border: 'rgba(239, 68, 68, 0.35)' },
-                'High': { bg: theme === 'dark' ? 'rgba(245, 158, 11, 0.2)' : '#FFFBEB', text: '#F59E0B', border: 'rgba(245, 158, 11, 0.35)' },
-                'Medium': { bg: theme === 'dark' ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF', text: '#3B82F6', border: 'rgba(59, 130, 246, 0.35)' },
-                'Low': { bg: theme === 'dark' ? 'rgba(148, 163, 184, 0.15)' : '#F1F5F9', text: '#94A3B8', border: 'rgba(148, 163, 184, 0.3)' }
+                'Normal': { bg: theme === 'dark' ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF', text: '#3B82F6', border: 'rgba(59, 130, 246, 0.35)' }
               };
-              const pStyle = priorityStyles[cmp.priority] || priorityStyles['Medium'];
+              const pStyle = priorityStyles[cmp.priority === 'Urgent' ? 'Urgent' : 'Normal'];
 
               return (
                 <div

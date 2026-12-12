@@ -1,11 +1,21 @@
 // BEE PROPERTY RWA - Live API Data Provider
 // Replaces all INITIAL_* mock data with live API calls via rwaApi
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import rwaApi, { getAccessToken, clearTokens, getStoredUser, setStoredUser } from '../services/rwaApi';
+import rwaApi, { getAccessToken, clearTokens, getStoredUser, setStoredUser, resolveMediaUrl } from '../services/rwaApi';
 
 const RwaContext = createContext();
 
 const STORAGE_KEY_PREFIX = 'BEE_RWA_V2_';
+
+const normalizeAnnouncement = (a = {}) => ({
+  ...a,
+  description: a.description || a.message || '',
+  message: a.message || a.description || '',
+  priority: String(a.priority || '').trim().toLowerCase() === 'urgent' ? 'Urgent' : 'Normal',
+  publishedDate: a.publishedDate || a.publishedAt || a.createdAt || new Date().toISOString(),
+  pinned: Boolean(a.pinned ?? a.isPinned),
+  apartmentScope: a.apartmentScope || a.propertyName || 'All Apartments'
+});
 
 export const RwaProvider = ({ children }) => {
   const loadStored = (key, fallback) => {
@@ -146,6 +156,11 @@ export const RwaProvider = ({ children }) => {
           const rawStatus = sr.status || 'PENDING';
           const mappedStatus = srStatusMap[rawStatus] || rawStatus;
           const sourceApp = String(sr.source?.application || '').toUpperCase();
+          const normalizedAttachments = (Array.isArray(sr.attachments) ? sr.attachments : []).map((att) => ({
+            ...att,
+            url: resolveMediaUrl(att?.url || att?.photoUrl || '')
+          }));
+          const rawFirstPhoto = normalizedAttachments[0]?.url || sr.images?.[0] || sr.photoUrl || '';
           return {
             ...sr,
             id: sr.publicId || sr.id || sr._id,
@@ -158,12 +173,15 @@ export const RwaProvider = ({ children }) => {
             location: sr.property?.placeName || sr.property?.flatNumber || sr.location || 'Common Area',
             complaintScope: sr.property?.complaintScope || sr.complaintScope || 'Common Area',
             submittedBy: sr.requester?.name || sr.submittedBy || (sourceApp === 'RWA' ? 'RWA Member' : 'Resident'),
-            priority: sr.priority === 'URGENT' ? 'Urgent' : sr.priority === 'HIGH' ? 'High' : (sr.priority || 'Normal'),
+            priority: String(sr.priority || '').trim().toLowerCase() === 'urgent' ? 'Urgent' : 'Normal',
             status: mappedStatus,
             assignedAgency: sr.assignedAgency || null,
             assignedAgencyName: sr.assignedAgency?.agencyName || '',
+            assignedTo: sr.assignedTechnician?.name || sr.assignedTo || '',
             requiresApproval: rawStatus === 'PENDING_APPROVAL' || Boolean(sr.approval?.required),
             approvedByRwa: ['APPROVED', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD', 'RESOLVED', 'CLOSED'].includes(rawStatus),
+            photoUrl: resolveMediaUrl(rawFirstPhoto),
+            attachments: normalizedAttachments,
             createdAt: sr.createdAt || ''
           };
         });
@@ -201,7 +219,7 @@ export const RwaProvider = ({ children }) => {
         setBookings(bookingsRes.value);
       }
       if (announcementsRes.status === 'fulfilled' && Array.isArray(announcementsRes.value)) {
-        setAnnouncements(announcementsRes.value);
+        setAnnouncements(announcementsRes.value.map(normalizeAnnouncement));
       }
       if (notificationsRes.status === 'fulfilled' && Array.isArray(notificationsRes.value)) {
         setNotifications(notificationsRes.value);
@@ -437,24 +455,44 @@ export const RwaProvider = ({ children }) => {
   // ── SQL-backed module actions ─────────────────────────────────────────
   const addAnnouncement = useCallback(async (data) => {
     try {
+      const matchedApt = (apartments || []).find(
+        (a) => a.name && data.apartmentScope && a.name.toLowerCase() === String(data.apartmentScope).toLowerCase()
+      );
+      const resolvedPropertyId = data.apartmentScope === 'All Apartments'
+        ? null
+        : (data.propertyId || matchedApt?.id || null);
+
       const created = await rwaApi.createAnnouncement({
-        propertyId: data.propertyId || apartments[0]?.id || null,
+        propertyId: resolvedPropertyId,
         title: data.title,
-        message: data.message || data.content || '',
+        message: data.message || data.description || data.content || '',
         category: data.category || 'General',
         priority: data.priority || 'Normal',
-        targetAudience: data.targetAudience || 'All',
-        publishedBy: currentUser?.name || 'RWA President',
-        isPinned: Boolean(data.isPinned)
+        targetAudience: data.targetAudience || 'All Residents',
+        publishedBy: currentUser?.name || 'RWA Member',
+        isPinned: Boolean(data.isPinned ?? data.pinned)
       });
-      setAnnouncements(prev => [created, ...prev]);
-      showToast('Announcement published.');
-      return created;
+      const normalized = normalizeAnnouncement(created);
+      setAnnouncements(prev => [normalized, ...prev]);
+      showToast('Announcement published to residents.');
+      return normalized;
     } catch (err) {
       showToast(err?.message || 'Failed to publish announcement.', 'error');
       return null;
     }
   }, [apartments, currentUser, showToast]);
+
+  const deleteAnnouncement = useCallback(async (id) => {
+    try {
+      await rwaApi.deleteAnnouncement(id);
+      setAnnouncements(prev => prev.filter(a => String(a.id) !== String(id)));
+      showToast('Announcement deleted.');
+      return true;
+    } catch (err) {
+      showToast(err?.message || 'Failed to delete announcement.', 'error');
+      return false;
+    }
+  }, [showToast]);
 
   const addRegistrationRequest = useCallback(async (data) => {
     try {
@@ -685,7 +723,7 @@ export const RwaProvider = ({ children }) => {
     financeSummary, setFinanceSummary,
     maintenanceDues, setMaintenanceDues, recordMaintenancePayment,
     transactions, setTransactions,
-    announcements, addAnnouncement,
+    announcements, addAnnouncement, publishAnnouncement: addAnnouncement, deleteAnnouncement,
     notifications, setNotifications,
     userss, setuserss,
     councilUsers, setCouncilUsers,

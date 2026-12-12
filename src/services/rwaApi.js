@@ -17,6 +17,17 @@ const WEB_API_BASE = (
   ''
 ).replace(/\/+$/, '');
 
+export function resolveMediaUrl(url = '') {
+  if (!url || typeof url !== 'string') return '';
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('blob:')) {
+    return url;
+  }
+  if (url.startsWith('/') && WEB_API_BASE) {
+    return `${WEB_API_BASE}${url}`;
+  }
+  return url;
+}
+
 const TOKEN_KEY = 'bee_rwa_access_token';
 const REFRESH_TOKEN_KEY = 'bee_rwa_refresh_token';
 const USER_KEY = 'bee_rwa_user';
@@ -251,7 +262,8 @@ export const rwaApi = {
       priority: body.priority || 'Normal',
       complaintScope: body.complaintScope || (body.apartment === 'Common Area' ? 'Common Area' : 'Common Area'),
       submittedById: String(body.submittedById || storedUser?.userId || storedUser?.id || 'RWA-PORTAL'),
-      submittedByRole: body.submittedByRole || storedUser?.role || 'RWA_PRESIDENT'
+      submittedByRole: body.submittedByRole || storedUser?.role || 'RWA_PRESIDENT',
+      attachments: Array.isArray(body.attachments) ? body.attachments : []
     };
 
     const payload = await restFetch('/api/v1/integrations/rwa/complaints', {
@@ -385,6 +397,11 @@ export const rwaApi = {
     return payload?.data ?? payload;
   },
 
+  async deleteAnnouncement(id) {
+    const payload = await webFetch(`/api/Community/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    return payload?.data ?? payload;
+  },
+
   async getNotifications(propertyId) {
     const q = propertyId ? `&propertyId=${encodeURIComponent(propertyId)}` : '';
     const payload = await webFetch(`/api/Auth/notifications?targetPortal=RWA${q}`);
@@ -502,7 +519,14 @@ export const rwaApi = {
     const formData = new FormData();
     formData.append('file', file);
     const payload = await webFetch('/api/Upload', { method: 'POST', body: formData });
-    return payload?.data ?? payload;
+    const data = payload?.data ?? payload;
+    if (data && typeof data === 'object') {
+      const rawUrl = data.url || data.fileUrl || data.path || '';
+      if (rawUrl) {
+        return { ...data, url: resolveMediaUrl(rawUrl) };
+      }
+    }
+    return data;
   }
 };
 

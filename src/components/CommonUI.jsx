@@ -80,7 +80,7 @@ export const StatusPill = ({ status }) => {
 
 export const PriorityBadge = ({ priority }) => {
   const p = (priority || '').toLowerCase();
-  
+
   if (p === 'urgent') {
     return (
       <span className="badge badge-priority-urgent">
@@ -88,23 +88,9 @@ export const PriorityBadge = ({ priority }) => {
       </span>
     );
   }
-  if (p === 'high') {
-    return (
-      <span className="badge badge-priority-high">
-        HIGH
-      </span>
-    );
-  }
-  if (p === 'medium') {
-    return (
-      <span className="badge badge-priority-medium">
-        MEDIUM
-      </span>
-    );
-  }
   return (
-    <span className="badge badge-priority-low">
-      LOW
+    <span className="badge badge-priority-medium">
+      NORMAL
     </span>
   );
 };

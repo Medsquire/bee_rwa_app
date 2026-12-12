@@ -32,6 +32,20 @@ const MONTH_NAMES_SHORT = [
 
 const DAYS_OF_WEEK_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+const formatDateTime12h = (val) => {
+  if (!val) return '-';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  });
+};
+
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 
 export const Announcements = () => {
@@ -46,11 +60,12 @@ export const Announcements = () => {
     currentRoleKey 
   } = useRwa();
 
-  // Actual System / Simulated Current Date (November 10, 2026)
-  const systemToday = useMemo(() => new Date(2026, 10, 10), []);
+  // Actual Current Date
+  const systemToday = useMemo(() => new Date(), []);
   const todayYear = systemToday.getFullYear();
-  const todayMonth = systemToday.getMonth(); // 10 = November
-  const todayDay = systemToday.getDate(); // 10
+  const todayMonth = systemToday.getMonth();
+  const todayDay = systemToday.getDate();
+  const todayIsoDate = `${todayYear}-${String(todayMonth + 1).padStart(2, '0')}-${String(todayDay).padStart(2, '0')}`;
 
   // 1. DEFAULT VIEW: Automatically select Today's date
   const [selectedYear, setSelectedYear] = useState(todayYear);
@@ -71,17 +86,20 @@ export const Announcements = () => {
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [activeNoticeModal, setActiveNoticeModal] = useState(null);
 
-  const isManagement = ['president', 'vice_president', 'admin'].includes(currentUser?.roleKey || currentRoleKey);
+  const isManagement = useMemo(() => {
+    const role = String(currentUser?.role || currentUser?.roleKey || currentRoleKey || '').toLowerCase();
+    return role.includes('rwa') || role.includes('president') || role.includes('admin') || !role;
+  }, [currentUser, currentRoleKey]);
 
   // New announcement form state
   const [newAnn, setNewAnn] = useState({
     title: '',
     description: '',
     category: 'Water Supply',
-    apartmentScope: apartments?.[0]?.name || 'All Apartments',
+    apartmentScope: 'All Apartments',
     targetAudience: 'All Residents',
-    priority: 'High',
-    publishedDate: '2026-11-10',
+    priority: 'Normal',
+    publishedDate: todayIsoDate,
     pinned: false
   });
 
@@ -180,17 +198,9 @@ export const Announcements = () => {
       const scope = (ann.apartmentScope || '').toLowerCase();
       
       let matchesApt = true;
-      if (selectedApartment && selectedApartment !== 'All' && selectedApartment !== 'Golden Apartment' && selectedApartment !== 'All Apartments') {
+      if (selectedApartment && selectedApartment !== 'All' && selectedApartment !== 'All Apartments') {
         const sel = selectedApartment.toLowerCase();
-        if (sel.includes('1')) {
-          matchesApt = scope.includes('tower 1') || scope.includes('all towers') || scope === 'all apartments' || scope === 'golden apartment';
-        } else if (sel.includes('2')) {
-          matchesApt = scope.includes('tower 2') || scope.includes('all towers') || scope === 'all apartments' || scope === 'golden apartment';
-        } else if (sel.includes('3')) {
-          matchesApt = scope.includes('tower 3') || scope.includes('all towers') || scope === 'all apartments' || scope === 'golden apartment';
-        } else {
-          matchesApt = scope.includes(sel);
-        }
+        matchesApt = !scope || scope === 'all apartments' || scope.includes(sel) || scope.includes('all');
       }
 
       const matchesCat = categoryFilter === 'All' || ann.category === categoryFilter;
@@ -358,10 +368,10 @@ export const Announcements = () => {
       title: '',
       description: '',
       category: 'Water Supply',
-      apartmentScope: apartments?.[0]?.name || 'All Apartments',
+      apartmentScope: 'All Apartments',
       targetAudience: 'All Residents',
-      priority: 'High',
-      publishedDate: '2026-11-10',
+      priority: 'Normal',
+      publishedDate: todayIsoDate,
       pinned: false
     });
   };
@@ -888,9 +898,7 @@ export const Announcements = () => {
             >
               <option value="All">All Priorities</option>
               <option value="Urgent">🚨 Urgent</option>
-              <option value="High">⚠️ High</option>
-              <option value="Medium">⚡ Medium</option>
-              <option value="Low">🌱 Low</option>
+              <option value="Normal">⚡ Normal</option>
             </select>
 
             {/* Reset Filters */}
@@ -1095,10 +1103,7 @@ export const Announcements = () => {
         ) : (
           /* Slim Announcement Cards */
           displayedAnnouncements.map((ann) => {
-            const priorityBorder = 
-              ann.priority === 'Urgent' ? '#EF4444' :
-              ann.priority === 'High' ? '#F59E0B' :
-              ann.priority === 'Medium' ? '#2563EB' : '#10B981';
+            const priorityBorder = ann.priority === 'Urgent' ? '#EF4444' : '#2563EB';
 
             return (
               <div
@@ -1161,7 +1166,7 @@ export const Announcements = () => {
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                     <Clock size={11} />
-                    <span>{ann.publishedDate}</span>
+                    <span>{formatDateTime12h(ann.publishedDate)}</span>
                   </div>
                 </div>
 
@@ -1278,7 +1283,7 @@ export const Announcements = () => {
           isOpen={!!activeNoticeModal}
           onClose={() => setActiveNoticeModal(null)}
           title={activeNoticeModal.title}
-          subtitle={`Published on ${activeNoticeModal.publishedDate} by ${activeNoticeModal.publishedBy}`}
+          subtitle={`Published on ${formatDateTime12h(activeNoticeModal.publishedDate)}`}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {/* Metadata Badges */}
@@ -1290,8 +1295,6 @@ export const Announcements = () => {
               )}
               <PriorityBadge priority={activeNoticeModal.priority} />
               <span className="badge badge-indigo">{getCategoryShortLabel(activeNoticeModal.category)}</span>
-              <span className="badge badge-neutral">{getAudienceShortLabel(activeNoticeModal.targetAudience)}</span>
-              <span className="badge badge-neutral">{activeNoticeModal.apartmentScope}</span>
             </div>
 
             {/* Complete Notice Body */}
@@ -1358,7 +1361,7 @@ export const Announcements = () => {
         isOpen={isPublishModalOpen}
         onClose={() => setIsPublishModalOpen(false)}
         title="Broadcast Community Announcement"
-        subtitle="Publish official circular or notice for residents"
+        
       >
         <form onSubmit={handlePublish} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div className="form-group">
@@ -1394,10 +1397,8 @@ export const Announcements = () => {
                 value={newAnn.priority}
                 onChange={e => setNewAnn({ ...newAnn, priority: e.target.value })}
               >
-                <option value="Urgent">🚨 Urgent (Water / Lift Outage)</option>
-                <option value="High">⚠️ High (General Body / Dues)</option>
-                <option value="Medium">⚡ Medium (Festival / Events)</option>
-                <option value="Low">🌱 Low (General Notice)</option>
+                <option value="Urgent">🚨 Urgent</option>
+                <option value="Normal">⚡ Normal</option>
               </select>
             </div>
           </div>
@@ -1410,11 +1411,10 @@ export const Announcements = () => {
                 value={newAnn.apartmentScope}
                 onChange={e => setNewAnn({ ...newAnn, apartmentScope: e.target.value })}
               >
-                <option value="Golden Apartment (All Towers)">Golden Apartment (All Towers)</option>
-                <option value="Golden Tower 1">Golden Tower 1 Only</option>
-                <option value="Golden Tower 2">Golden Tower 2 Only</option>
-                <option value="Golden Tower 3">Golden Tower 3 Only</option>
-                <option value="All Apartments">All Complexes Scope</option>
+                <option value="All Apartments">All Apartments (Entire Community)</option>
+                {(apartments || []).map((apt) => (
+                  <option key={apt.id || apt.name} value={apt.name}>{apt.name}</option>
+                ))}
               </select>
             </div>
 
@@ -1467,12 +1467,21 @@ export const Announcements = () => {
             </label>
           </div>
 
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <button type="submit" className="btn btn-primary" style={{ flex: 1, padding: '9px' }}>
-              Publish Broadcast
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setIsPublishModalOpen(false)}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setIsPublishModalOpen(false)}
+              style={{ padding: '8px 18px', fontWeight: 600 }}
+            >
               Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ padding: '8px 18px', fontWeight: 600 }}
+            >
+              Publish Broadcast
             </button>
           </div>
         </form>
