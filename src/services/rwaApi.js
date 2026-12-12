@@ -219,6 +219,14 @@ export const rwaApi = {
     return payload?.data ?? payload;
   },
 
+  async changePassword({ currentPassword, newPassword, confirmPassword }) {
+    const payload = await webFetch('/api/Auth/change-password', {
+      method: 'POST',
+      body: { currentPassword, newPassword, confirmPassword }
+    });
+    return payload?.data ?? payload;
+  },
+
   async logout() {
     try {
       if (getAccessToken()) await restFetch('/api/v1/auth/logout', { method: 'POST', body: {} });

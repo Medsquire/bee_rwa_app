@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ApartmentBadge } from '../components/CommonUI';
+import rwaApi from '../services/rwaApi';
 import { 
   User, 
   Mail, 
@@ -9,6 +10,9 @@ import {
   Car, 
   ShieldCheck, 
   Key, 
+  Lock,
+  Eye,
+  EyeOff,
   Calendar, 
   Clock, 
   CheckCircle2,
@@ -16,7 +20,41 @@ import {
 } from 'lucide-react';
 
 export const UserProfile = () => {
-  const { currentUser, currentRoleKey, switchRole, roles } = useRwa();
+  const { currentUser, showToast } = useRwa();
+  const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [showPwd, setShowPwd] = useState(false);
+  const [pwdFeedback, setPwdFeedback] = useState(null);
+  const [isUpdatingPwd, setIsUpdatingPwd] = useState(false);
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPwdFeedback(null);
+    if (!pwdForm.currentPassword) {
+      setPwdFeedback({ type: 'error', text: 'Current password is required.' });
+      return;
+    }
+    if (!pwdForm.newPassword || pwdForm.newPassword.length < 6) {
+      setPwdFeedback({ type: 'error', text: 'New password must be at least 6 characters.' });
+      return;
+    }
+    if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+      setPwdFeedback({ type: 'error', text: 'New password and confirmation do not match.' });
+      return;
+    }
+    setIsUpdatingPwd(true);
+    try {
+      await rwaApi.changePassword(pwdForm);
+      setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setPwdFeedback({ type: 'success', text: 'Password changed successfully.' });
+      if (showToast) showToast('Password updated successfully.');
+    } catch (err) {
+      const msg = err?.message || 'Failed to update password.';
+      setPwdFeedback({ type: 'error', text: msg });
+      if (showToast) showToast(msg, 'error');
+    } finally {
+      setIsUpdatingPwd(false);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', width: '100%' }}>
@@ -130,6 +168,84 @@ export const UserProfile = () => {
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Change Password Card */}
+      <div className="glass-card" style={{ borderTop: '4px solid var(--primary-blue, #2563EB)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Lock size={18} style={{ color: 'var(--electric-blue)' }} />
+            <h3 style={{ fontSize: '1.125rem', fontWeight: 800, margin: 0 }}>Change Password</h3>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowPwd((prev) => !prev)}
+          >
+            {showPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+            <span>{showPwd ? 'Hide Passwords' : 'Show Passwords'}</span>
+          </button>
+        </div>
+
+        <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {pwdFeedback && (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '8px',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+                backgroundColor: pwdFeedback.type === 'error' ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.12)',
+                color: pwdFeedback.type === 'error' ? '#DC2626' : '#059669'
+              }}
+            >
+              {pwdFeedback.text}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">Current Password</label>
+              <input
+                type={showPwd ? 'text' : 'password'}
+                className="form-control"
+                placeholder="Enter current password"
+                value={pwdForm.currentPassword}
+                onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
+                required
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">New Password</label>
+              <input
+                type={showPwd ? 'text' : 'password'}
+                className="form-control"
+                placeholder="Min 6 characters"
+                value={pwdForm.newPassword}
+                onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
+                required
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">Confirm New Password</label>
+              <input
+                type={showPwd ? 'text' : 'password'}
+                className="form-control"
+                placeholder="Re-enter new password"
+                value={pwdForm.confirmPassword}
+                onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
+                required
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn btn-primary" disabled={isUpdatingPwd}>
+              <Key size={15} />
+              <span>{isUpdatingPwd ? 'Updating...' : 'Update Password'}</span>
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );
