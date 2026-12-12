@@ -189,7 +189,14 @@ export const RwaProvider = ({ children }) => {
       }
 
       if (agenciesRes.status === 'fulfilled' && Array.isArray(agenciesRes.value)) {
-        setAgencies(agenciesRes.value);
+        const detailedAgencies = await Promise.allSettled(
+          agenciesRes.value.map((a) => rwaApi.getAgencyById(a.id))
+        );
+        const hydratedAgencies = agenciesRes.value.map((a, idx) => {
+          const detail = detailedAgencies[idx]?.status === 'fulfilled' ? detailedAgencies[idx].value : null;
+          return detail ? { ...a, ...detail } : a;
+        });
+        setAgencies(hydratedAgencies);
       }
 
       if (categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value)) {

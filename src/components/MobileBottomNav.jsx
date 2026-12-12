@@ -16,7 +16,7 @@ export default function MobileBottomNav() {
   const items = [
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
     { id: 'residence', label: 'Residence', icon: Home },
-    { id: 'complaints', label: 'Complaints', icon: AlertTriangle },
+    { id: 'complaints', label: 'Services', icon: AlertTriangle },
     { id: 'approvals', label: 'Approvals', icon: UserCheck },
     { id: 'agency', label: 'Agencies', icon: ShieldCheck },
     { id: 'users', label: 'Users', icon: Users },

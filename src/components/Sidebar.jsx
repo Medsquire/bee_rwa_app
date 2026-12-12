@@ -46,7 +46,7 @@ export const Sidebar = () => {
     { id: 'residence', label: 'Residence', icon: Home },
     {
       id: 'complaints',
-      label: 'Complaints',
+      label: 'Services',
       icon: AlertTriangle,
       badge: openComplaintsCount,
       badgeColor: '#2563EB'
