@@ -89,6 +89,7 @@ export const RwaProvider = ({ children }) => {
       const [
         propsRes,
         complaintsRes,
+        maintRes,
         agenciesRes,
         metricsRes,
         residentsRes,
@@ -107,6 +108,7 @@ export const RwaProvider = ({ children }) => {
       ] = await Promise.allSettled([
         rwaApi.getProperties(),
         rwaApi.getServiceRequests(),
+        rwaApi.getMaintenanceRequests({ page: 1, pageSize: 100 }).catch(() => []),
         rwaApi.getAgencies(),
         rwaApi.getDashboardMetrics(),
         rwaApi.getResidents(),
@@ -131,6 +133,13 @@ export const RwaProvider = ({ children }) => {
         }
       }
 
+      const sqlByTicket = new Map();
+      const sqlRows = maintRes?.status === 'fulfilled' && Array.isArray(maintRes.value) ? maintRes.value : [];
+      sqlRows.forEach((m) => {
+        if (m?.ticketNumber) sqlByTicket.set(String(m.ticketNumber).toUpperCase(), m);
+        if (m?.id) sqlByTicket.set(String(m.id).toUpperCase(), m);
+      });
+
       if (complaintsRes.status === 'fulfilled') {
         const srStatusMap = {
           PENDING: 'Pending',
@@ -139,10 +148,19 @@ export const RwaProvider = ({ children }) => {
           ASSIGNED: 'Assigned',
           IN_PROGRESS: 'In Progress',
           ON_HOLD: 'On Hold',
-          RESOLVED: 'Resolved',
+          RESOLVED: 'Completed',
+          COMPLETED: 'Completed',
           CLOSED: 'Closed',
           REJECTED: 'Rejected',
           CANCELLED: 'Cancelled'
+        };
+        const statusRank = (s = '') => {
+          const k = String(s || '').trim().toLowerCase();
+          if (k === 'closed') return 5;
+          if (k === 'completed' || k === 'resolved') return 4;
+          if (k === 'in progress' || k === 'on hold') return 3;
+          if (k === 'assigned') return 2;
+          return 1;
         };
         const visibleRequests = (complaintsRes.value || []).filter((sr) => {
           const sourceApp = String(sr.source?.application || '').toUpperCase();
@@ -152,18 +170,37 @@ export const RwaProvider = ({ children }) => {
           }
           return true;
         });
+        const seenCaseIds = new Set();
         const normalizedComplaints = visibleRequests.map((sr) => {
           const rawStatus = sr.status || 'PENDING';
-          const mappedStatus = srStatusMap[rawStatus] || rawStatus;
+          let mappedStatus = srStatusMap[rawStatus] || rawStatus;
+          const matchedSql = sr.caseOrderId ? sqlByTicket.get(String(sr.caseOrderId).toUpperCase()) : null;
+          if (matchedSql) {
+            seenCaseIds.add(String(matchedSql.ticketNumber || '').toUpperCase());
+            const sqlMapped =
+              String(matchedSql.status || '').toLowerCase() === 'completed'
+                ? 'Completed'
+                : (matchedSql.status || mappedStatus);
+            if (statusRank(sqlMapped) > statusRank(mappedStatus)) {
+              mappedStatus = sqlMapped;
+            }
+          }
           const sourceApp = String(sr.source?.application || '').toUpperCase();
           const normalizedAttachments = (Array.isArray(sr.attachments) ? sr.attachments : []).map((att) => ({
             ...att,
             url: resolveMediaUrl(att?.url || att?.photoUrl || '')
           }));
           const rawFirstPhoto = normalizedAttachments[0]?.url || sr.images?.[0] || sr.photoUrl || '';
+          const woTechs = Array.isArray(sr.workOrderIds)
+            ? sr.workOrderIds.flatMap((wo) =>
+                Array.isArray(wo?.assignmentIds) ? wo.assignmentIds.map((a) => a?.technicianName).filter(Boolean) : []
+              )
+            : [];
+          const sqlTechs = Array.isArray(matchedSql?.assignedPersonnel) ? matchedSql.assignedPersonnel.filter(Boolean) : [];
           return {
             ...sr,
             id: sr.publicId || sr.id || sr._id,
+            caseOrderId: sr.caseOrderId || matchedSql?.ticketNumber || '',
             title: sr.title || sr.classification?.category || 'Service Request',
             category: sr.classification?.category || sr.category || 'Other',
             apartment: sr.property?.apartmentName || sr.apartment || 'Community',
@@ -176,15 +213,56 @@ export const RwaProvider = ({ children }) => {
             priority: String(sr.priority || '').trim().toLowerCase() === 'urgent' ? 'Urgent' : 'Normal',
             status: mappedStatus,
             assignedAgency: sr.assignedAgency || null,
-            assignedAgencyName: sr.assignedAgency?.agencyName || '',
-            assignedTo: sr.assignedTechnician?.name || sr.assignedTo || '',
+            assignedAgencyName: sr.assignedAgency?.agencyName || matchedSql?.assignedAgencyName || '',
+            assignedTo: sr.assignedTechnician?.name || sr.assignedTo || (sqlTechs.length ? sqlTechs.join(', ') : woTechs.join(', ')) || '',
             requiresApproval: rawStatus === 'PENDING_APPROVAL' || Boolean(sr.approval?.required),
-            approvedByRwa: ['APPROVED', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD', 'RESOLVED', 'CLOSED'].includes(rawStatus),
+            approvedByRwa: ['APPROVED', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD', 'RESOLVED', 'COMPLETED', 'CLOSED'].includes(rawStatus),
             photoUrl: resolveMediaUrl(rawFirstPhoto),
             attachments: normalizedAttachments,
-            createdAt: sr.createdAt || ''
+            createdAt: sr.createdAt || matchedSql?.createdAt || ''
           };
         });
+
+        sqlRows.forEach((m) => {
+          const tKey = String(m?.ticketNumber || '').toUpperCase();
+          if (!tKey || seenCaseIds.has(tKey)) return;
+          const isCommon =
+            String(m.blockName || '').toLowerCase().includes('common') ||
+            !String(m.flatNumber || '').trim() ||
+            /rwa|facility/i.test(String(m.reportedBy || ''));
+          if (!isCommon) return;
+          const rawSql = String(m.status || 'Reported').trim();
+          const lowerSql = rawSql.toLowerCase();
+          const mappedSql =
+            lowerSql === 'completed' || lowerSql === 'resolved'
+              ? 'Completed'
+              : lowerSql === 'reported'
+                ? 'Approved'
+                : rawSql;
+          normalizedComplaints.push({
+            id: m.ticketNumber || String(m.id),
+            caseOrderId: m.ticketNumber || '',
+            title: m.title || m.category || 'Maintenance Issue',
+            description: m.description || '',
+            category: m.category || 'Other',
+            apartment: m.apartmentName || 'Community',
+            tower: m.blockName || '',
+            flatNumber: m.flatNumber || '',
+            location: m.locationDescription || m.blockName || 'Common Area',
+            complaintScope: 'Common Area',
+            submittedBy: m.reportedBy || 'RWA Management',
+            priority: m.priority === 'Urgent' ? 'Urgent' : 'Normal',
+            status: mappedSql,
+            assignedAgencyName: m.assignedAgencyName || '',
+            assignedTo: Array.isArray(m.assignedPersonnel) ? m.assignedPersonnel.join(', ') : '',
+            requiresApproval: false,
+            approvedByRwa: true,
+            photoUrl: Array.isArray(m.attachments) && m.attachments[0]?.url ? resolveMediaUrl(m.attachments[0].url) : '',
+            attachments: m.attachments || [],
+            createdAt: m.createdAt || m.reportedDate || ''
+          });
+        });
+
         setComplaints(normalizedComplaints);
       }
 
@@ -374,7 +452,14 @@ export const RwaProvider = ({ children }) => {
   useEffect(() => {
     if (isAuthenticated) {
       loadLiveData();
+      const timer = setInterval(() => {
+        if (typeof document === 'undefined' || !document.hidden) {
+          loadLiveData();
+        }
+      }, 12000);
+      return () => clearInterval(timer);
     }
+    return undefined;
   }, [isAuthenticated, loadLiveData]);
 
   // ── Listen for auth expired ───────────────────────────────────────────
@@ -429,15 +514,29 @@ export const RwaProvider = ({ children }) => {
   const updateComplaintStatus = useCallback(async (complaintId, newStatus, note = '') => {
     try {
       const normalized = String(newStatus || '').trim().toLowerCase();
+      const matched = complaints.find((c) => c.id === complaintId || c.publicId === complaintId || c.caseOrderId === complaintId);
+      const caseKey = matched?.caseOrderId || (/^(CO-|MNT-)/i.test(String(complaintId || '')) ? complaintId : '');
+
       if (normalized === 'approved' || normalized === 'assigned') {
         await rwaApi.approveServiceRequest(complaintId, { reason: note || 'Approved by RWA' });
       } else if (normalized === 'rejected') {
         await rwaApi.rejectServiceRequest(complaintId, { reason: note || 'Rejected by RWA' });
-      } else if (normalized === 'resolved') {
+      } else if (normalized === 'resolved' || normalized === 'completed') {
         await rwaApi.resolveServiceRequest(complaintId, { note });
+      } else if (normalized === 'reopened' || normalized === 'in progress') {
+        if (String(complaintId).startsWith('SR-') || matched?.publicId) {
+          await rwaApi.reopenServiceRequest(matched?.publicId || complaintId, { reason: note || 'Reopened by RWA for follow-up' });
+        }
+        if (caseKey) {
+          await rwaApi.updateMaintenanceStatus(caseKey, 'In Progress').catch(() => {});
+        }
       } else if (normalized === 'closed') {
-        await rwaApi.closeServiceRequest(complaintId, { note });
-        const matched = complaints.find((c) => c.id === complaintId || c.publicId === complaintId);
+        if (String(complaintId).startsWith('SR-') || matched?.publicId) {
+          await rwaApi.closeServiceRequest(matched?.publicId || complaintId, { note });
+        }
+        if (caseKey) {
+          await rwaApi.updateMaintenanceStatus(caseKey, 'Closed').catch(() => {});
+        }
         if (!matched || String(matched.complaintScope || '').toLowerCase().includes('common')) {
           rwaApi.createNotification({
             title: 'Thank You! Common Area Request Completed',
@@ -453,8 +552,10 @@ export const RwaProvider = ({ children }) => {
         normalized === 'approved'
           ? 'Approved and released to Estate Agency portal.'
           : normalized === 'closed'
-            ? 'Request closed and Thank You notification sent to Residence.'
-            : 'Complaint status updated.'
+            ? 'Request verified and closed.'
+            : normalized === 'reopened'
+              ? 'Request reopened and returned to technician.'
+              : 'Complaint status updated.'
       );
       return { success: true };
     } catch (err) {

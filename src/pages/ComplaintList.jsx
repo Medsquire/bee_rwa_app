@@ -29,7 +29,14 @@ import {
 
 export const getNormalizedComplaintStatus = (statusOrCmp) => {
   const raw = typeof statusOrCmp === 'string' ? statusOrCmp : statusOrCmp?.status;
-  if (String(raw || '').trim().toLowerCase() === 'rejected') return 'Rejected';
+  const norm = String(raw || '').trim().toLowerCase().replace(/_/g, ' ');
+  if (norm === 'rejected') return 'Rejected';
+  if (norm === 'closed') return 'Closed';
+  if (norm === 'resolved' || norm === 'completed') return 'Completed';
+  if (norm === 'on hold' || norm === 'hold') return 'On Hold';
+  if (norm === 'in progress') return 'In Progress';
+  if (norm === 'assigned') return 'Assigned';
+  if (norm === 'approved') return 'Approved';
   return isComplaintApproved(statusOrCmp) ? 'Approved' : 'Pending Approval';
 };
 
@@ -283,10 +290,10 @@ export const ComplaintList = () => {
 
       {/* 4 Cards: Golden Tower 1, Golden Tower 2, Golden Tower 3, Common Area Complaints */}
       <div className="grid-cols-4" style={{ gap: '14px' }}>
-        <StatCard 
+          <StatCard 
           title="GOLDEN TOWER 1"
           value={tower1Complaints.length}
-          subtitle={`${tower1Complaints.filter(c => c.status !== 'Resolved' && c.status !== 'Closed').length} active issues`}
+          subtitle={`${tower1Complaints.filter(c => !['Resolved', 'Completed', 'Closed'].includes(c.status)).length} active issues`}
           icon={Building2}
           color="amber"
           compact
@@ -303,7 +310,7 @@ export const ComplaintList = () => {
         <StatCard 
           title="GOLDEN TOWER 2"
           value={tower2Complaints.length}
-          subtitle={`${tower2Complaints.filter(c => c.status !== 'Resolved' && c.status !== 'Closed').length} active issues`}
+          subtitle={`${tower2Complaints.filter(c => !['Resolved', 'Completed', 'Closed'].includes(c.status)).length} active issues`}
           icon={Building2}
           color="blue"
           compact
@@ -320,7 +327,7 @@ export const ComplaintList = () => {
         <StatCard 
           title="GOLDEN TOWER 3"
           value={tower3Complaints.length}
-          subtitle={`${tower3Complaints.filter(c => c.status !== 'Resolved' && c.status !== 'Closed').length} active issues`}
+          subtitle={`${tower3Complaints.filter(c => !['Resolved', 'Completed', 'Closed'].includes(c.status)).length} active issues`}
           icon={Building2}
           color="indigo"
           compact
@@ -337,7 +344,7 @@ export const ComplaintList = () => {
         <StatCard 
           title="COMMON AREA"
           value={commonAreaComplaints.length}
-          subtitle={`${commonAreaComplaints.filter(c => c.status !== 'Resolved' && c.status !== 'Closed').length} active issues`}
+          subtitle={`${commonAreaComplaints.filter(c => !['Resolved', 'Completed', 'Closed'].includes(c.status)).length} active issues`}
           icon={Trees}
           color="green"
           compact
@@ -462,8 +469,13 @@ export const ComplaintList = () => {
             }}
           >
             <option value="All">All Statuses</option>
-            <option value="Approved">Approved</option>
             <option value="Pending Approval">Pending Approval</option>
+            <option value="Approved">Approved</option>
+            <option value="Assigned">Assigned</option>
+            <option value="In Progress">In Progress</option>
+            <option value="On Hold">On Hold</option>
+            <option value="Completed">Completed</option>
+            <option value="Closed">Closed</option>
             <option value="Rejected">Rejected</option>
           </select>
         </div>
@@ -507,7 +519,7 @@ export const ComplaintList = () => {
                   const isPending = cmp.status === 'Pending' || cmp.status === 'Submitted';
                   const isInProgress = cmp.status === 'In Progress' || cmp.status === 'Assigned';
 
-                  const rowAccent = cmp.status === 'Resolved' || cmp.status === 'Closed' ? '#10B981' :
+                  const rowAccent = ['Resolved', 'Completed', 'Closed'].includes(cmp.status) ? '#10B981' :
                                     cmp.priority === 'Urgent' ? '#EF4444' :
                                     cmp.priority === 'High' ? '#F59E0B' : '#3B82F6';
 
@@ -593,8 +605,17 @@ export const ComplaintList = () => {
                       <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
                         {(() => {
                           const displayStatus = getNormalizedComplaintStatus(cmp);
-                          const isApproved = displayStatus === 'Approved';
-                          const isRejected = displayStatus === 'Rejected';
+                          const statusStyles = {
+                            Rejected: { bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5', dot: '#DC2626' },
+                            'Pending Approval': { bg: '#FEF3C7', color: '#92400E', border: '#FCD34D', dot: '#D97706' },
+                            Approved: { bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE', dot: '#2563EB' },
+                            Assigned: { bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE', dot: '#3B82F6' },
+                            'In Progress': { bg: '#F5F3FF', color: '#5B21B6', border: '#DDD6FE', dot: '#7C3AED' },
+                            'On Hold': { bg: '#FEF3C7', color: '#B45309', border: '#FCD34D', dot: '#D97706' },
+                            Completed: { bg: '#ECFDF5', color: '#065F46', border: '#A7F3D0', dot: '#059669' },
+                            Closed: { bg: '#F1F5F9', color: '#334155', border: '#CBD5E1', dot: '#475569' }
+                          };
+                          const st = statusStyles[displayStatus] || statusStyles.Approved;
 
                           return (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -606,15 +627,15 @@ export const ComplaintList = () => {
                                 borderRadius: '9999px',
                                 fontSize: '0.72rem',
                                 fontWeight: 700,
-                                backgroundColor: isRejected ? '#FEE2E2' : isApproved ? '#ECFDF5' : '#FEF3C7',
-                                color: isRejected ? '#991B1B' : isApproved ? '#065F46' : '#92400E',
-                                border: `1px solid ${isRejected ? '#FCA5A5' : isApproved ? '#A7F3D0' : '#FCD34D'}`
+                                backgroundColor: st.bg,
+                                color: st.color,
+                                border: `1px solid ${st.border}`
                               }}>
                                 <span style={{
                                   width: '6px',
                                   height: '6px',
                                   borderRadius: '50%',
-                                  backgroundColor: isRejected ? '#DC2626' : isApproved ? '#059669' : '#D97706'
+                                  backgroundColor: st.dot
                                 }} />
                                 {displayStatus}
                               </span>

@@ -454,10 +454,17 @@ export const isComplaintApproved = (complaint) => {
   if (String(complaint.status || '').trim().toLowerCase() === 'rejected') {
     return false;
   }
+  const normalizedStatusLower = String(complaint.status || '').trim().toLowerCase().replace(/_/g, ' ');
   return Boolean(
     complaint.approvedByRwa ||
     complaint.dispatchedToAgentApp ||
-    complaint.status === 'Approved'
+    normalizedStatusLower === 'approved' ||
+    normalizedStatusLower === 'assigned' ||
+    normalizedStatusLower === 'in progress' ||
+    normalizedStatusLower === 'on hold' ||
+    normalizedStatusLower === 'resolved' ||
+    normalizedStatusLower === 'completed' ||
+    normalizedStatusLower === 'closed'
   );
 };
 
@@ -822,27 +829,37 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   <span>Pending Approval</span>
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#D97706' }} />
                 </div>
-              ) : (
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 14px',
-                    borderRadius: '6px',
-                    fontSize: '0.8125rem',
-                    fontWeight: 700,
-                    backgroundColor: '#ECFDF5',
-                    color: '#065F46',
-                    border: '1.5px solid #10B981'
-                  }}
-                  title="Status: Approved & Dispatched"
-                >
-                  <CheckCircle2 size={14} style={{ color: '#059669' }} />
-                  <span>Approved</span>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669' }} />
-                </div>
-              )}
+              ) : (() => {
+                const rawSt = String(complaint.status || 'Approved').trim();
+                const normSt = rawSt.toLowerCase().replace(/_/g, ' ');
+                const label = normSt === 'resolved' || normSt === 'completed' ? 'Completed' : normSt === 'closed' ? 'Closed' : rawSt;
+                const badgeCfg = label === 'Closed'
+                  ? { bg: '#F1F5F9', color: '#334155', border: '#64748B', iconColor: '#475569' }
+                  : label === 'Completed'
+                    ? { bg: '#ECFDF5', color: '#065F46', border: '#10B981', iconColor: '#059669' }
+                    : { bg: '#EFF6FF', color: '#1D4ED8', border: '#3B82F6', iconColor: '#2563EB' };
+                return (
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 14px',
+                      borderRadius: '6px',
+                      fontSize: '0.8125rem',
+                      fontWeight: 700,
+                      backgroundColor: badgeCfg.bg,
+                      color: badgeCfg.color,
+                      border: `1.5px solid ${badgeCfg.border}`
+                    }}
+                    title={`Status: ${label}`}
+                  >
+                    <CheckCircle2 size={14} style={{ color: badgeCfg.iconColor }} />
+                    <span>{label}</span>
+                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: badgeCfg.iconColor }} />
+                  </div>
+                );
+              })()}
 
               {/* Audit Button */}
               {!isRejected && (
@@ -1564,28 +1581,62 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
             </div>
           )}
 
-          {/* Resident Actions (e.g. Reopen or Close if resolved) */}
-          {!isManagement && complaint.status === 'Resolved' && (
-            <div style={{ display: 'flex', gap: '10px', padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-hover)' }}>
-              <button 
-                className="btn btn-success btn-sm" 
-                style={{ flex: 1 }}
-                onClick={() => {
-                  updateComplaintStatus(complaint.id, 'Closed', 'Resident verified resolution and closed ticket.');
-                  onClose();
-                }}
-              >
-                <CheckCircle2 size={14} /> Confirm & Close Ticket
-              </button>
-              <button 
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  updateComplaintStatus(complaint.id, 'Reopened', 'Resident reported issue recurring. Reopened.');
-                  onClose();
-                }}
-              >
-                <RotateCcw size={14} /> Reopen Ticket
-              </button>
+          {/* Requester / RWA Closure Verification Actions once Technician marks work Completed */}
+          {['Resolved', 'Completed'].includes(complaint.status) && (
+            <div style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              padding: '12px 14px',
+              borderRadius: '10px',
+              backgroundColor: '#ECFDF5',
+              border: '1.5px solid #A7F3D0'
+            }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#065F46' }}>
+                Technician marked this work Completed. Please inspect and close if everything is done, or reopen if corrections are needed:
+              </div>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-success btn-sm"
+                  style={{ flex: 1, backgroundColor: '#059669', color: '#FFFFFF', border: 'none', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                  onClick={() => {
+                    updateComplaintStatus(complaint.id, 'Closed', 'Verified work completion and closed ticket.');
+                    onClose();
+                  }}
+                >
+                  <CheckCircle2 size={14} /> Confirm &amp; Close Work
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                  onClick={() => {
+                    updateComplaintStatus(complaint.id, 'Reopened', 'Requester reported remaining issue / mistake. Reopened for technician.');
+                    onClose();
+                  }}
+                >
+                  <RotateCcw size={14} /> Reopen (Needs Fix)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {complaint.status === 'Closed' && (
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              backgroundColor: '#F1F5F9',
+              border: '1px solid #CBD5E1',
+              color: '#334155',
+              fontSize: '0.8rem',
+              fontWeight: 700
+            }}>
+              <ShieldCheck size={15} color="#475569" />
+              <span>This request has been verified and formally closed.</span>
             </div>
           )}
 
@@ -1853,7 +1904,7 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
   const status = complaint.status || 'Pending Approval';
   const normalizedStatus = String(status).trim().toLowerCase().replace(/_/g, ' ');
   const isClosed = normalizedStatus === 'closed';
-  const isResolved = normalizedStatus === 'resolved';
+  const isResolved = normalizedStatus === 'resolved' || normalizedStatus === 'completed';
   const isOnHold = normalizedStatus === 'on hold';
   const isAssigned = normalizedStatus === 'assigned';
   const isInProgress = ['in progress', 'reopened'].includes(normalizedStatus);

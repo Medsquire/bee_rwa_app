@@ -312,6 +312,28 @@ export const rwaApi = {
     return payload?.data ?? payload;
   },
 
+  async reopenServiceRequest(id, body = {}) {
+    const payload = await restFetch(`/api/v1/service-requests/${encodeURIComponent(id)}/reopen`, {
+      method: 'POST', body
+    });
+    return payload?.data ?? payload;
+  },
+
+  async getMaintenanceRequests(params = {}) {
+    const q = new URLSearchParams({ page: '1', pageSize: '100', ...params }).toString();
+    const payload = await webFetch(`/api/Maintenance?${q}`, { auth: false });
+    const data = payload?.data ?? payload ?? {};
+    return Array.isArray(data) ? data : (data.items || []);
+  },
+
+  async updateMaintenanceStatus(id, status) {
+    const payload = await webFetch(`/api/Maintenance/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: { status }
+    });
+    return payload?.data ?? payload;
+  },
+
   // ── Properties / RWA / Agencies (web_apis) ────────────────────────────────
   async getProperties(params = {}) {
     const q = new URLSearchParams(params).toString();
