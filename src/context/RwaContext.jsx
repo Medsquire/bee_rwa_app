@@ -1,6 +1,6 @@
 // BEE PROPERTY RWA - Live API Data Provider
 // Replaces all INITIAL_* mock data with live API calls via rwaApi
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import rwaApi, { getAccessToken, clearTokens, getStoredUser, setStoredUser, resolveMediaUrl } from '../services/rwaApi';
 
 const RwaContext = createContext();
@@ -82,8 +82,11 @@ export const RwaProvider = ({ children }) => {
   }, [activeTab]);
 
   // ── Hydrate data after authentication ─────────────────────────────────
+  const liveDataInFlightRef = useRef(false);
+
   const loadLiveData = useCallback(async () => {
-    if (!getAccessToken()) return;
+    if (!getAccessToken() || liveDataInFlightRef.current) return;
+    liveDataInFlightRef.current = true;
     setIsLoadingData(true);
     try {
       const [
@@ -128,8 +131,8 @@ export const RwaProvider = ({ children }) => {
 
       if (propsRes.status === 'fulfilled' && Array.isArray(propsRes.value)) {
         setApartments(propsRes.value);
-        if (propsRes.value.length > 0 && !selectedApartment) {
-          setSelectedApartment(propsRes.value[0]?.name || propsRes.value[0]?.id || '');
+        if (propsRes.value.length > 0) {
+          setSelectedApartment((prev) => prev || propsRes.value[0]?.name || propsRes.value[0]?.id || '');
         }
       }
 
@@ -469,9 +472,10 @@ export const RwaProvider = ({ children }) => {
     } catch (err) {
       showToast(err?.message || 'Failed to load workspace data.', 'error');
     } finally {
+      liveDataInFlightRef.current = false;
       setIsLoadingData(false);
     }
-  }, [selectedApartment, showToast]);
+  }, [showToast]);
 
   useEffect(() => {
     if (isAuthenticated) {
