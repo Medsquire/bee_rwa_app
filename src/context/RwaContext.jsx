@@ -295,7 +295,28 @@ export const RwaProvider = ({ children }) => {
       }
 
       if (residentsRes.status === 'fulfilled' && Array.isArray(residentsRes.value)) {
-        setResidents(residentsRes.value);
+        const normalizedResidents = residentsRes.value.map((r) => {
+          const rawType = String(r.residentType || r.type || '').trim();
+          const mappedType = /^owner$/i.test(rawType) ? 'Flat Owner' : (rawType || 'Resident');
+          return {
+            ...r,
+            id: String(r.id || ''),
+            propertyId: String(r.propertyId || ''),
+            name: r.fullName || r.name || 'Resident',
+            apartment: r.propertyName || r.apartment || '',
+            tower: r.blockName || r.tower || '',
+            blockCode: r.blockCode || '',
+            floor: Number(r.floorNumber || r.floor || 1),
+            flat: String(r.flatNumber || r.flat || ''),
+            type: mappedType,
+            rawType,
+            phone: r.phone || '',
+            email: r.email || '',
+            parking: r.parking || '',
+            vehicles: r.vehicles || ''
+          };
+        });
+        setResidents(normalizedResidents);
       }
       if (facilitiesRes.status === 'fulfilled' && Array.isArray(facilitiesRes.value)) {
         setFacilities(facilitiesRes.value);
@@ -372,6 +393,9 @@ export const RwaProvider = ({ children }) => {
                 phone: cm.phone || '',
                 email: cm.email || '',
                 image: resolveMediaUrl(cm.imageUrl || cm.image || cm.photoUrl || ''),
+                status: cm.status || 'Active',
+                membershipStartDate: cm.membershipStartDate || '',
+                membershipEndDate: cm.membershipEndDate || '',
                 tower: propName,
                 flat: cm.flat || ''
               });
@@ -697,13 +721,17 @@ export const RwaProvider = ({ children }) => {
 
   const updateBooking = useCallback(async (id, updates) => {
     try {
-      const updated = await rwaApi.updateBooking(id, updates);
-      setBookings(prev => prev.map(b => b.id === id ? { ...b, ...(updated || updates) } : b));
-      showToast('Booking updated.');
+      const existing = bookings.find((b) => String(b.id) === String(id));
+      const payload = existing ? { ...existing, ...updates } : updates;
+      const updated = await rwaApi.updateBooking(id, payload);
+      setBookings(prev => prev.map(b => String(b.id) === String(id) ? { ...b, ...(updated || updates) } : b));
+      showToast(updates?.status ? `Event request ${updates.status.toLowerCase()}.` : 'Booking updated.');
+      return updated || updates;
     } catch (err) {
       showToast(err?.message || 'Failed to update booking.', 'error');
+      return null;
     }
-  }, [showToast]);
+  }, [bookings, showToast]);
 
   const cancelBooking = useCallback(async (id) => {
     return updateBooking(id, { status: 'Cancelled' });
@@ -729,6 +757,28 @@ export const RwaProvider = ({ children }) => {
     setAgencies(prev => prev.map(a => a.id === agencyId ? { ...a, agreementStatus: status } : a));
   }, []);
 
+  const ACTIVE_ROLE_OCCUPIED_MESSAGE = 'This role is currently occupied by an active member.';
+
+  const validateActiveRoleAgainstDb = useCallback(async (propertyId, role, status = 'Active', excludeMemberId = null) => {
+    const normalizedStatus = String(status || 'Active').trim().toLowerCase();
+    const normalizedRole = String(role || '').trim().toLowerCase();
+    if (normalizedStatus === 'inactive' || !normalizedRole || !propertyId) return;
+
+    const rwa = await rwaApi.getPropertyRwa(propertyId);
+    const committee = Array.isArray(rwa?.committee) ? rwa.committee : [];
+    const conflict = committee.some((cm) => {
+      const sameMember = excludeMemberId && String(cm?.id || '').trim() === String(excludeMemberId).trim();
+      if (sameMember) return false;
+      const cmActive = String(cm?.status || 'Active').trim().toLowerCase() !== 'inactive';
+      const cmRole = String(cm?.role || '').trim().toLowerCase();
+      return cmActive && cmRole === normalizedRole;
+    });
+
+    if (conflict) {
+      throw new Error(ACTIVE_ROLE_OCCUPIED_MESSAGE);
+    }
+  }, []);
+
   const addCouncilUser = useCallback(async (userData) => {
     try {
       const targetApt = apartments.find((a) => a.name === userData.tower) || apartments[0];
@@ -737,13 +787,18 @@ export const RwaProvider = ({ children }) => {
         throw new Error('Apartment property ID not found.');
       }
 
+      await validateActiveRoleAgainstDb(targetPropertyId, userData.role, userData.status || 'Active');
+
       const saved = await rwaApi.addRwaCommitteeMember(targetPropertyId, {
         name: userData.name,
         role: userData.role,
         flat: userData.flat || '',
         phone: userData.phone || '',
         email: userData.email || '',
-        imageUrl: userData.image || null
+        imageUrl: userData.image || null,
+        status: userData.status || 'Active',
+        membershipStartDate: userData.membershipStartDate || new Date().toISOString().slice(0, 10),
+        membershipEndDate: userData.membershipEndDate || null
       });
 
       const memberId = saved?.id || `${Date.now()}`;
@@ -757,6 +812,9 @@ export const RwaProvider = ({ children }) => {
         phone: saved?.phone || userData.phone || '',
         email: saved?.email || userData.email || '',
         image: resolveMediaUrl(saved?.imageUrl || userData.image || ''),
+        status: saved?.status || userData.status || 'Active',
+        membershipStartDate: saved?.membershipStartDate || userData.membershipStartDate || new Date().toISOString().slice(0, 10),
+        membershipEndDate: saved?.membershipEndDate || userData.membershipEndDate || '',
         tower: targetApt?.name || userData.tower || '',
         flat: saved?.flat || userData.flat || ''
       };
@@ -764,10 +822,11 @@ export const RwaProvider = ({ children }) => {
       showToast('Committee member saved to SQL.');
       return normalized;
     } catch (err) {
-      showToast(err?.message || 'Failed to add committee member.', 'error');
-      return null;
+      const msg = err?.message || 'Failed to add committee member.';
+      showToast(msg, 'error');
+      throw err;
     }
-  }, [apartments, showToast]);
+  }, [apartments, showToast, validateActiveRoleAgainstDb]);
 
   const updateCouncilUser = useCallback(async (id, updates) => {
     try {
@@ -776,13 +835,23 @@ export const RwaProvider = ({ children }) => {
       const targetPropertyId = updates.propertyId || existing?.propertyId || targetApt?.id;
       const targetMemberId = updates.memberId || existing?.memberId || String(id).split('-').pop();
 
+      await validateActiveRoleAgainstDb(
+        targetPropertyId,
+        updates.role ?? existing?.role,
+        updates.status || 'Active',
+        targetMemberId
+      );
+
       const saved = await rwaApi.updateRwaCommitteeMember(targetPropertyId, targetMemberId, {
         name: updates.name,
         role: updates.role,
         flat: updates.flat || '',
         phone: updates.phone || '',
         email: updates.email || '',
-        imageUrl: updates.image || null
+        imageUrl: updates.image || null,
+        status: updates.status || 'Active',
+        membershipStartDate: updates.membershipStartDate || null,
+        membershipEndDate: updates.status === 'Inactive' ? (updates.membershipEndDate || new Date().toISOString().slice(0, 10)) : null
       });
 
       const resolvedImage = resolveMediaUrl(saved?.imageUrl ?? updates.image ?? '');
@@ -796,13 +865,19 @@ export const RwaProvider = ({ children }) => {
         phone: saved?.phone ?? updates.phone,
         email: saved?.email ?? updates.email,
         flat: saved?.flat ?? updates.flat,
-        image: resolvedImage
+        image: resolvedImage,
+        status: saved?.status ?? updates.status ?? 'Active',
+        membershipStartDate: saved?.membershipStartDate ?? updates.membershipStartDate ?? '',
+        membershipEndDate: saved?.membershipEndDate ?? (updates.status === 'Inactive' ? updates.membershipEndDate : '')
       } : u));
       showToast('Committee member updated in SQL.');
+      return true;
     } catch (err) {
-      showToast(err?.message || 'Failed to update committee member.', 'error');
+      const msg = err?.message || 'Failed to update committee member.';
+      showToast(msg, 'error');
+      throw err;
     }
-  }, [apartments, councilUsers, showToast]);
+  }, [apartments, councilUsers, showToast, validateActiveRoleAgainstDb]);
 
   const deleteCouncilUser = useCallback(async (id) => {
     try {

@@ -44,6 +44,8 @@ export const SubmitComplaint = () => {
     category: categories[0] || '',
     apartment: apartmentOptions[0]?.name || 'Golden Apartment',
     location: '',
+    floor: '',
+    commonAreaText: '',
     priority: 'Normal',
     description: '',
     hasAttachment: false,
@@ -51,6 +53,7 @@ export const SubmitComplaint = () => {
   });
 
   const [towerOptions, setTowerOptions] = useState([]);
+  const [towerBlocks, setTowerBlocks] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -61,13 +64,15 @@ export const SubmitComplaint = () => {
 
   useEffect(() => {
     if (formData.apartment === 'Common Area') {
+      setTowerBlocks([]);
       setTowerOptions(['Common Area', 'All Towers']);
-      setFormData((prev) => ({ ...prev, location: 'Common Area' }));
+      setFormData((prev) => ({ ...prev, location: 'Common Area', floor: '' }));
       return;
     }
 
     const matchedApt = apartmentOptions.find((a) => a.name === formData.apartment);
     if (!matchedApt?.id) {
+      setTowerBlocks([]);
       setTowerOptions(['Tower 1', 'Tower 2', 'Tower 3', 'Common Area']);
       return;
     }
@@ -76,29 +81,52 @@ export const SubmitComplaint = () => {
     rwaApi.getPropertyBlocks(matchedApt.id)
       .then((blocks) => {
         if (cancelled) return;
-        const names = (Array.isArray(blocks) ? blocks : [])
+        const blockList = Array.isArray(blocks) ? blocks : [];
+        setTowerBlocks(blockList);
+        const names = blockList
           .map((b) => b.name || b.code)
           .filter(Boolean);
         const list = names.length > 0 ? [...names, 'Common Area'] : ['Tower 1', 'Tower 2', 'Tower 3', 'Common Area'];
         setTowerOptions(list);
         setFormData((prev) => ({
           ...prev,
-          location: list.includes(prev.location) ? prev.location : (list[0] || '')
+          location: list.includes(prev.location) ? prev.location : (list[0] || ''),
+          floor: list.includes(prev.location) ? prev.floor : ''
         }));
       })
       .catch(() => {
         if (!cancelled) {
+          setTowerBlocks([]);
           const fallback = ['Tower 1', 'Tower 2', 'Tower 3', 'Common Area'];
           setTowerOptions(fallback);
           setFormData((prev) => ({
             ...prev,
-            location: fallback.includes(prev.location) ? prev.location : fallback[0]
+            location: fallback.includes(prev.location) ? prev.location : fallback[0],
+            floor: ''
           }));
         }
       });
 
     return () => { cancelled = true; };
   }, [formData.apartment, apartments]);
+
+  const isCommonAreaSelected = String(formData.location || '').trim().toLowerCase() === 'common area';
+
+  const floorOptions = useMemo(() => {
+    if (isCommonAreaSelected || !formData.location) return [];
+    const matchedBlock = (towerBlocks || []).find(
+      (b) => String(b.name || b.code || '').trim().toLowerCase() === String(formData.location || '').trim().toLowerCase()
+    );
+    if (matchedBlock && Array.isArray(matchedBlock.floors) && matchedBlock.floors.length > 0) {
+      return matchedBlock.floors
+        .slice()
+        .sort((a, b) => Number(a.floorNumber || 0) - Number(b.floorNumber || 0))
+        .map((fl) => fl.name || `Floor ${fl.floorNumber}`)
+        .filter(Boolean);
+    }
+    const count = Number(matchedBlock?.floorsCount || 40);
+    return Array.from({ length: count }, (_, idx) => `Floor ${idx + 1}`);
+  }, [towerBlocks, formData.location, isCommonAreaSelected]);
 
   const [errors, setErrors] = useState({});
 
@@ -175,8 +203,11 @@ export const SubmitComplaint = () => {
     if (!formData.priority) errs.priority = 'Priority is required';
     if (!formData.apartment) errs.apartment = 'Apartment Complex is required';
     if (!formData.location.trim()) errs.location = 'Tower selection is required';
-    if (!formData.description.trim() || formData.description.length < 15) {
-      errs.description = 'Please provide detailed description (at least 15 characters)';
+    if (isCommonAreaSelected && !formData.commonAreaText.trim()) {
+      errs.commonAreaText = 'Common Area details are required';
+    }
+    if (!isCommonAreaSelected && !formData.floor) {
+      errs.floor = 'Floor selection is required';
     }
     return errs;
   };
@@ -213,12 +244,26 @@ export const SubmitComplaint = () => {
       );
 
       const matchedApt = apartmentOptions.find((a) => a.name === formData.apartment);
+      const locationDetail = isCommonAreaSelected
+        ? formData.commonAreaText.trim()
+        : [formData.location, formData.floor].filter(Boolean).join(' • ');
+
       const res = await submitComplaint({
         ...formData,
         propertyId: matchedApt?.id || undefined,
         apartmentName: matchedApt?.name || formData.apartment,
         complaintScope: 'Common Area',
         tower: formData.location,
+        floor: isCommonAreaSelected ? '' : formData.floor,
+        placeName: isCommonAreaSelected ? formData.commonAreaText.trim() : locationDetail,
+        commonAreaDetail: isCommonAreaSelected ? formData.commonAreaText.trim() : '',
+        location: {
+          towerName: formData.location,
+          floor: isCommonAreaSelected ? '' : formData.floor,
+          placeName: locationDetail,
+          commonAreaType: isCommonAreaSelected ? formData.commonAreaText.trim() : '',
+          description: locationDetail
+        },
         attachments: uploadedAttachments.filter((a) => a.url),
         hasAttachment: uploadedAttachments.length > 0
       });
@@ -321,7 +366,12 @@ export const SubmitComplaint = () => {
               <select
                 className="form-control"
                 value={formData.location}
-                onChange={e => setFormData({ ...formData, location: e.target.value })}
+                onChange={e => setFormData({
+                  ...formData,
+                  location: e.target.value,
+                  floor: '',
+                  commonAreaText: e.target.value === 'Common Area' ? formData.commonAreaText : ''
+                })}
                 required
               >
                 {towerOptions.map((towerName) => (
@@ -332,16 +382,47 @@ export const SubmitComplaint = () => {
             </div>
           </div>
 
+          {/* Floor Dropdown (for Tower selection) OR Common Area Text Field */}
+          {isCommonAreaSelected ? (
+            <div className="form-group">
+              <label className="form-label">Common Area <span className="required">*</span></label>
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Enter common area details (e.g. Main Gate, Swimming Pool, Banquet Hall, Park...)"
+                value={formData.commonAreaText}
+                onChange={e => setFormData({ ...formData, commonAreaText: e.target.value })}
+                required
+              />
+              {errors.commonAreaText && <div className="form-error">{errors.commonAreaText}</div>}
+            </div>
+          ) : (
+            <div className="form-group">
+              <label className="form-label">Floor <span className="required">*</span></label>
+              <select
+                className="form-control"
+                value={formData.floor}
+                onChange={e => setFormData({ ...formData, floor: e.target.value })}
+                required
+              >
+                <option value="">-- Select Floor --</option>
+                {floorOptions.map((fl) => (
+                  <option key={fl} value={fl}>{fl}</option>
+                ))}
+              </select>
+              {errors.floor && <div className="form-error">{errors.floor}</div>}
+            </div>
+          )}
+
           {/* Detailed Description */}
           <div className="form-group">
-            <label className="form-label">Detailed Description of Problem <span className="required">*</span></label>
+            <label className="form-label">Detailed Description of Problem</label>
             <textarea 
               rows={4}
               className="form-control"
               placeholder="Describe symptoms, when it started, error codes on display, or any safety precautions taken..."
               value={formData.description}
               onChange={e => setFormData({ ...formData, description: e.target.value })}
-              required
             />
             {errors.description && <div className="form-error">{errors.description}</div>}
           </div>

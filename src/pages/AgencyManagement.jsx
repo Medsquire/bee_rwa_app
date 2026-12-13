@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useRwa } from '../context/RwaContext';
+import { ServiceCategoriesDropdown, getCategoryVisual } from '../components/ServiceCategoriesDropdown';
 import {
   ShieldCheck,
   Search,
@@ -7,8 +8,6 @@ import {
   Phone,
   Mail,
   Layers,
-  Droplets,
-  Sparkles,
   AlertTriangle,
   Wrench,
   UserCheck,
@@ -17,8 +16,7 @@ import {
   CheckCircle2,
   MapPin,
   Clock,
-  Award,
-  ChevronDown
+  Award
 } from 'lucide-react';
 
 const getServiceCategory = (service) => {
@@ -60,23 +58,6 @@ const getAgencyCategories = (agency) => {
   return [...new Set(fallback.map((c) => String(c || '').trim()).filter(Boolean))];
 };
 
-const getCategoryVisual = (category = '') => {
-  const lc = category.toLowerCase();
-  if (lc.includes('clean') || lc.includes('garden') || lc.includes('housekeep') || lc.includes('plant')) {
-    return { icon: Sparkles, color: '#10B981', bg: 'rgba(16, 185, 129, 0.12)' };
-  }
-  if (lc.includes('plumb') || lc.includes('water') || lc.includes('stp') || lc.includes('pool')) {
-    return { icon: Droplets, color: '#06B6D4', bg: 'rgba(6, 182, 212, 0.12)' };
-  }
-  if (lc.includes('secur') || lc.includes('fire') || lc.includes('access') || lc.includes('cctv')) {
-    return { icon: ShieldCheck, color: '#8B5CF6', bg: 'rgba(139, 92, 246, 0.12)' };
-  }
-  if (lc.includes('lift') || lc.includes('facility') || lc.includes('civil') || lc.includes('paint')) {
-    return { icon: Building2, color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.12)' };
-  }
-  return { icon: Wrench, color: '#2563EB', bg: 'rgba(37, 99, 235, 0.12)' };
-};
-
 export const AgencyManagement = () => {
   const {
     agencies = [],
@@ -87,23 +68,10 @@ export const AgencyManagement = () => {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategories, setSelectedCategories] = useState([]);
-  const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
-  const [categoryDropdownSearch, setCategoryDropdownSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [selectedAgencyModal, setSelectedAgencyModal] = useState(null);
   const [modalTab, setModalTab] = useState('services'); // 'services' | 'team' | 'apartments'
   const [modalServiceSearch, setModalServiceSearch] = useState('');
-  const categoryDropdownRef = useRef(null);
-
-  useEffect(() => {
-    const handleOutsideClick = (event) => {
-      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(event.target)) {
-        setIsCategoryDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
 
   // Live SQL categories only: combine Config.ServiceCategories + active Agency.Services categories
   const liveSqlCategories = useMemo(() => {
@@ -115,20 +83,6 @@ export const AgencyManagement = () => {
       .filter(Boolean);
     return [...new Set(merged)];
   }, [agencies, serviceCategories]);
-
-  const filteredDropdownCategories = useMemo(() => {
-    const q = categoryDropdownSearch.trim().toLowerCase();
-    if (!q) return liveSqlCategories;
-    return liveSqlCategories.filter((c) => c.toLowerCase().includes(q));
-  }, [liveSqlCategories, categoryDropdownSearch]);
-
-  const toggleCategorySelection = (categoryName) => {
-    setSelectedCategories((prev) =>
-      prev.some((c) => c.toLowerCase() === categoryName.toLowerCase())
-        ? prev.filter((c) => c.toLowerCase() !== categoryName.toLowerCase())
-        : [...prev, categoryName]
-    );
-  };
 
   // Top KPI totals computed from live SQL fields
   const totalAgenciesCount = agencies.length;
@@ -372,179 +326,11 @@ export const AgencyManagement = () => {
           </div>
 
           {/* Multi-Select SQL Service Categories Dropdown */}
-          <div ref={categoryDropdownRef} style={{ position: 'relative' }}>
-            <button
-              type="button"
-              onClick={() => setIsCategoryDropdownOpen((prev) => !prev)}
-              style={{
-                height: '33px',
-                padding: '0 12px',
-                borderRadius: '8px',
-                border: selectedCategories.length > 0 ? '1px solid #2563EB' : '1px solid var(--border-color)',
-                backgroundColor: selectedCategories.length > 0 ? 'rgba(37, 99, 235, 0.08)' : 'var(--bg-input)',
-                color: selectedCategories.length > 0 ? '#2563EB' : 'var(--text-primary)',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                cursor: 'pointer',
-                minWidth: '215px',
-                justifyContent: 'space-between'
-              }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', overflow: 'hidden' }}>
-                <Layers size={14} style={{ color: selectedCategories.length > 0 ? '#2563EB' : 'var(--text-secondary)', flexShrink: 0 }} />
-                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '170px' }}>
-                  {selectedCategories.length === 0
-                    ? 'Service Categories'
-                    : selectedCategories.length === 1
-                      ? selectedCategories[0]
-                      : `Service Categories (${selectedCategories.length})`}
-                </span>
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                {selectedCategories.length > 0 && (
-                  <X
-                    size={13}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedCategories([]);
-                    }}
-                    style={{ color: '#2563EB', cursor: 'pointer' }}
-                  />
-                )}
-                <ChevronDown
-                  size={14}
-                  style={{
-                    color: 'var(--text-secondary)',
-                    transform: isCategoryDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                    transition: 'transform 0.15s ease'
-                  }}
-                />
-              </span>
-            </button>
-
-            {isCategoryDropdownOpen && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  left: 0,
-                  width: '320px',
-                  maxWidth: '90vw',
-                  backgroundColor: 'var(--card-bg)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '10px',
-                  boxShadow: 'var(--shadow-lg)',
-                  zIndex: 50,
-                  overflow: 'hidden'
-                }}
-              >
-                {/* Dropdown Search & Quick Actions */}
-                <div style={{ padding: '10px', borderBottom: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ position: 'relative' }}>
-                    <Search size={13} style={{ position: 'absolute', left: '9px', top: '9px', color: 'var(--text-muted)' }} />
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="Search SQL categories..."
-                      value={categoryDropdownSearch}
-                      onChange={(e) => setCategoryDropdownSearch(e.target.value)}
-                      style={{ paddingLeft: '28px', height: '30px', fontSize: '0.76rem' }}
-                    />
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.71rem' }}>
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
-                      Live SQL ({liveSqlCategories.length})
-                    </span>
-                    <div style={{ display: 'flex', gap: '10px' }}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCategories(liveSqlCategories)}
-                        style={{ background: 'none', border: 'none', color: 'var(--electric-blue)', fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: '0.71rem' }}
-                      >
-                        Select All
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCategories([])}
-                        style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontWeight: 600, cursor: 'pointer', padding: 0, fontSize: '0.71rem' }}
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Checkbox List */}
-                <div style={{ maxHeight: '250px', overflowY: 'auto', padding: '6px' }}>
-                  {filteredDropdownCategories.length === 0 ? (
-                    <div style={{ padding: '12px', textAlign: 'center', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                      No matching SQL categories.
-                    </div>
-                  ) : (
-                    filteredDropdownCategories.map((cat) => {
-                      const checked = selectedCategories.some((c) => c.toLowerCase() === cat.toLowerCase());
-                      const vis = getCategoryVisual(cat);
-                      const Icon = vis.icon;
-                      return (
-                        <label
-                          key={cat}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            padding: '6px 8px',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                            backgroundColor: checked ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
-                            fontSize: '0.78rem',
-                            color: 'var(--text-primary)',
-                            fontWeight: checked ? 600 : 500
-                          }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleCategorySelection(cat)}
-                            style={{ width: '14px', height: '14px', accentColor: '#2563EB', cursor: 'pointer', flexShrink: 0 }}
-                          />
-                          <Icon size={13} style={{ color: vis.color, flexShrink: 0 }} />
-                          <span style={{ flex: 1 }}>{cat}</span>
-                        </label>
-                      );
-                    })
-                  )}
-                </div>
-
-                {/* Dropdown Footer */}
-                <div
-                  style={{
-                    padding: '8px 10px',
-                    borderTop: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-hover)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontSize: '0.72rem'
-                  }}
-                >
-                  <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
-                    {selectedCategories.length} selected
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => setIsCategoryDropdownOpen(false)}
-                    style={{ padding: '3px 10px', fontSize: '0.72rem' }}
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          <ServiceCategoriesDropdown
+            categories={liveSqlCategories}
+            selectedCategories={selectedCategories}
+            onChange={setSelectedCategories}
+          />
         </div>
 
         {/* Search Input */}

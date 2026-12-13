@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ComplaintDetailsModal, isComplaintApproved } from './ComplaintDetailsModal';
+import { ServiceCategoriesDropdown, doesCategoryMatchSelection } from '../components/ServiceCategoriesDropdown';
 import {
   Wrench,
   Search,
@@ -24,6 +25,7 @@ export const Dashboard = () => {
     apartments,
     selectedApartment,
     complaints,
+    serviceCategories = [],
     registrationRequests,
     announcements,
     agencies,
@@ -33,8 +35,8 @@ export const Dashboard = () => {
   } = useRwa();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('Pending');
+  const [selectedCategories, setSelectedCategories] = useState([]);
   const [towerFilter, setTowerFilter] = useState('All');
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
@@ -87,46 +89,42 @@ export const Dashboard = () => {
     return 'Common Area';
   };
 
-  // Dynamic category list from complaints
-  const categoriesList = useMemo(() => {
-    const set = new Set((complaints || []).map(c => c.category).filter(Boolean));
-    return ['All', ...Array.from(set).sort()];
-  }, [complaints]);
+  // Filter and sort complaints (latest first)
+  const filteredComplaints = complaints
+    .filter(cmp => {
+      const cmpTower = getComplaintTower(cmp);
+      const matchesTower = towerFilter === 'All' || cmpTower === towerFilter;
 
-  // Filter complaints
-  const filteredComplaints = complaints.filter(cmp => {
-    const cmpTower = getComplaintTower(cmp);
-    const matchesTower = towerFilter === 'All' || cmpTower === towerFilter;
+      const matchesApt = selectedApartment === 'All' || 
+        cmp.apartment === selectedApartment ||
+        (selectedApartment === 'Golden Apartment' && (
+          cmp.apartment === 'Golden Apartment' ||
+          cmp.apartment?.toLowerCase().includes('tower') ||
+          cmp.apartment?.toLowerCase().includes('golden')
+        ));
+      const matchesStatus = statusFilter === 'All' ||
+        (statusFilter === 'Pending' && ['Pending', 'Submitted', 'Pending Approval'].includes(cmp.status)) ||
+        (statusFilter === 'In Progress' && ['In Progress', 'Assigned'].includes(cmp.status)) ||
+        (statusFilter === 'Resolved' && ['Resolved', 'Closed', 'Approved'].includes(cmp.status));
+      const matchesCategory = doesCategoryMatchSelection(cmp.category, selectedCategories);
+      const term = (searchTerm || '').toLowerCase();
+      const matchesSearch =
+        !term ||
+        (cmp.title || '').toLowerCase().includes(term) ||
+        String(cmp.id || '').toLowerCase().includes(term) ||
+        (cmp.category || '').toLowerCase().includes(term) ||
+        (cmp.submittedBy || '').toLowerCase().includes(term) ||
+        (cmp.location && cmp.location.toLowerCase().includes(term)) ||
+        (cmp.assignedTo && cmp.assignedTo.toLowerCase().includes(term));
 
-    const matchesApt = selectedApartment === 'All' || 
-      cmp.apartment === selectedApartment ||
-      (selectedApartment === 'Golden Apartment' && (
-        cmp.apartment === 'Golden Apartment' ||
-        cmp.apartment?.toLowerCase().includes('tower') ||
-        cmp.apartment?.toLowerCase().includes('golden')
-      ));
-    const matchesStatus = statusFilter === 'All' ||
-      (statusFilter === 'Pending' && ['Pending', 'Submitted', 'Pending Approval'].includes(cmp.status)) ||
-      (statusFilter === 'In Progress' && ['In Progress', 'Assigned'].includes(cmp.status)) ||
-      (statusFilter === 'Resolved' && ['Resolved', 'Closed', 'Approved'].includes(cmp.status));
-    const matchesCategory = categoryFilter === 'All' || 
-      cmp.category === categoryFilter ||
-      (categoryFilter === 'Water Supply' && ((cmp.category || '').toLowerCase().includes('water') || (cmp.category || '').toLowerCase().includes('plumb'))) ||
-      (categoryFilter === 'Lift / Elevator' && (cmp.category || '').toLowerCase().includes('lift')) ||
-      (categoryFilter === 'Cleanliness' && (cmp.category || '').toLowerCase().includes('clean')) ||
-      (categoryFilter === 'Electricity and Lighting' && ((cmp.category || '').toLowerCase().includes('elect') || (cmp.category || '').toLowerCase().includes('light'))) ||
-      (categoryFilter === 'Civil & Structural' && (cmp.category || '').toLowerCase().includes('civil')) ||
-      (categoryFilter === 'Gym Equipment' && ((cmp.category || '').toLowerCase().includes('gym') || (cmp.category || '').toLowerCase().includes('sport') || (cmp.category || '').toLowerCase().includes('hall')));
-    const matchesSearch =
-      cmp.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      cmp.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      cmp.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      cmp.submittedBy.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (cmp.location && cmp.location.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (cmp.assignedTo && cmp.assignedTo.toLowerCase().includes(searchTerm.toLowerCase()));
-
-    return matchesTower && matchesApt && matchesStatus && matchesCategory && matchesSearch;
-  });
+      return matchesTower && matchesApt && matchesStatus && matchesCategory && matchesSearch;
+    })
+    .slice()
+    .sort((a, b) => {
+      const tA = new Date(a.createdAt || a.date || 0).getTime() || 0;
+      const tB = new Date(b.createdAt || b.date || 0).getTime() || 0;
+      return tB - tA;
+    });
 
   // Group complaints by category (e.g. "Water Supply - 2 complaints", "Lift / Elevator - 1 complaint")
   const complaintsByCategory = useMemo(() => {
@@ -504,7 +502,7 @@ export const Dashboard = () => {
             {/* Legend pills */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', minWidth: '135px', flex: 1 }}>
               <div
-                onClick={() => setStatusFilter(statusFilter === 'Resolved' ? 'All' : 'Resolved')}
+                onClick={() => setStatusFilter(statusFilter === 'Resolved' ? 'Pending' : 'Resolved')}
                 style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   padding: '3px 8px', borderRadius: '6px',
@@ -521,7 +519,7 @@ export const Dashboard = () => {
               </div>
 
               <div
-                onClick={() => setStatusFilter(statusFilter === 'In Progress' ? 'All' : 'In Progress')}
+                onClick={() => setStatusFilter(statusFilter === 'In Progress' ? 'Pending' : 'In Progress')}
                 style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   padding: '3px 8px', borderRadius: '6px',
@@ -538,7 +536,7 @@ export const Dashboard = () => {
               </div>
 
               <div
-                onClick={() => setStatusFilter(statusFilter === 'Pending' ? 'All' : 'Pending')}
+                onClick={() => setStatusFilter('Pending')}
                 style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   padding: '3px 8px', borderRadius: '6px',
@@ -577,10 +575,10 @@ export const Dashboard = () => {
                 COMPLAINTS BY CATEGORY
               </span>
             </div>
-            {categoryFilter !== 'All' ? (
+            {selectedCategories.length > 0 ? (
               <button
                 type="button"
-                onClick={() => setCategoryFilter('All')}
+                onClick={() => setSelectedCategories([])}
                 style={{
                   fontSize: '0.675rem',
                   fontWeight: 700,
@@ -593,7 +591,7 @@ export const Dashboard = () => {
                 }}
                 title="Click to reset category filter"
               >
-                Filtered: {categoryFilter} ✕
+                Filtered: {selectedCategories.length === 1 ? selectedCategories[0] : `${selectedCategories.length} categories`} ✕
               </button>
             ) : (
               <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
@@ -622,12 +620,12 @@ export const Dashboard = () => {
                   ? Math.max(8, Math.round((bar.count / categoryBarData.maxCount) * 50))
                   : 4;
                 const barY = 74 - barHeight;
-                const isSelected = categoryFilter === bar.key;
+                const isSelected = selectedCategories.length > 0 && doesCategoryMatchSelection(bar.key, selectedCategories);
 
                 return (
                   <g 
                     key={bar.key}
-                    onClick={() => setCategoryFilter(categoryFilter === bar.key ? 'All' : bar.key)}
+                    onClick={() => setSelectedCategories(isSelected ? [] : [bar.key])}
                     style={{ cursor: 'pointer' }}
                   >
                     <title>{`${bar.label}: ${bar.count} complaint(s) - Click to filter`}</title>
@@ -728,49 +726,40 @@ export const Dashboard = () => {
 
             {/* Status Pills */}
             <div style={{ display: 'flex', backgroundColor: 'var(--bg-hover)', padding: '2px', borderRadius: '6px', gap: '2px' }}>
-              {['All', 'Pending', 'In Progress', 'Resolved'].map(st => (
+              {[
+                { key: 'Pending', label: 'Pending Approvals' },
+                { key: 'In Progress', label: 'In Progress' },
+                { key: 'Resolved', label: 'Resolved' },
+                { key: 'All', label: 'All' }
+              ].map(st => (
                 <button
-                  key={st}
-                  onClick={() => setStatusFilter(st)}
+                  key={st.key}
+                  onClick={() => setStatusFilter(st.key)}
                   style={{
-                    backgroundColor: statusFilter === st ? 'var(--card-bg, #FFFFFF)' : 'transparent',
-                    color: statusFilter === st ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    backgroundColor: statusFilter === st.key ? 'var(--card-bg, #FFFFFF)' : 'transparent',
+                    color: statusFilter === st.key ? 'var(--text-primary)' : 'var(--text-secondary)',
                     border: 'none',
                     borderRadius: '4px',
                     padding: '4px 10px',
                     fontSize: '0.72rem',
-                    fontWeight: statusFilter === st ? 700 : 500,
+                    fontWeight: statusFilter === st.key ? 700 : 500,
                     cursor: 'pointer',
-                    boxShadow: statusFilter === st ? 'var(--shadow-sm)' : 'none'
+                    boxShadow: statusFilter === st.key ? 'var(--shadow-sm)' : 'none'
                   }}
                 >
-                  {st}
+                  {st.label}
                 </button>
               ))}
             </div>
 
-            {/* Category Filter */}
-            <select
-              value={categoryFilter}
-              onChange={e => setCategoryFilter(e.target.value)}
-              style={{
-                height: '32px',
-                padding: '0 24px 0 8px',
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                borderRadius: '6px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-input, #F8FAFC)',
-                color: 'var(--text-primary)',
-                cursor: 'pointer',
-                lineHeight: '30px',
-                boxSizing: 'border-box'
-              }}
-            >
-              {categoriesList.map(cat => (
-                <option key={cat} value={cat}>{cat === 'All' ? 'All Categories' : cat}</option>
-              ))}
-            </select>
+            {/* Service Categories Multi-Select Dropdown (Live SQL) */}
+            <ServiceCategoriesDropdown
+              categories={serviceCategories}
+              selectedCategories={selectedCategories}
+              onChange={setSelectedCategories}
+              height="32px"
+              minWidth="195px"
+            />
 
             {/* Tower Filter */}
             <select
@@ -798,12 +787,12 @@ export const Dashboard = () => {
               <option value="Common Area">🌳 Common Area</option>
             </select>
 
-            {(statusFilter !== 'All' || categoryFilter !== 'All' || towerFilter !== 'All' || searchTerm) && (
+            {(statusFilter !== 'Pending' || selectedCategories.length > 0 || towerFilter !== 'All' || searchTerm) && (
               <button
                 type="button"
                 onClick={() => {
-                  setStatusFilter('All');
-                  setCategoryFilter('All');
+                  setStatusFilter('Pending');
+                  setSelectedCategories([]);
                   setTowerFilter('All');
                   setSearchTerm('');
                 }}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ComplaintDetailsModal, ComplaintTrackingModal, SAMPLE_ISSUE_PHOTOS, isComplaintApproved } from './ComplaintDetailsModal';
 import { StatCard } from '../components/CommonUI';
+import { ServiceCategoriesDropdown, doesCategoryMatchSelection } from '../components/ServiceCategoriesDropdown';
 import { 
   AlertTriangle, 
   PlusCircle, 
@@ -44,7 +45,6 @@ export const ComplaintList = () => {
   const { 
     complaints, 
     serviceCategories = [],
-    issueCategories = [],
     selectedApartment, 
     setSelectedApartment, 
     apartments, 
@@ -54,32 +54,10 @@ export const ComplaintList = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [priorityFilter, setPriorityFilter] = useState('All');
-  const [activeCategory, setActiveCategory] = useState('All');
+  const [selectedCategories, setSelectedCategories] = useState([]);
   const [selectedScope, setSelectedScope] = useState('All');
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [trackingComplaint, setTrackingComplaint] = useState(null);
-
-  const rwaIssueSubNames = (issueCategories || [])
-    .find((c) => String(c.name || '').toLowerCase().includes('rwa'))
-    ?.subCategories?.map((s) => s.name)
-    .filter(Boolean) || [];
-
-  const canonicalCategoryNames = rwaIssueSubNames.length > 0
-    ? rwaIssueSubNames
-    : serviceCategories;
-
-  const getCategoryIconForName = (name = '') => {
-    const n = name.toLowerCase();
-    if (n.includes('lift') || n.includes('elevator')) return Layers;
-    if (n.includes('plumb') || n.includes('water') || n.includes('stp') || n.includes('pool')) return Droplets;
-    if (n.includes('elect') || n.includes('dg') || n.includes('generator') || n.includes('light') || n.includes('hvac')) return Zap;
-    if (n.includes('garden') || n.includes('landscap')) return Trees;
-    if (n.includes('gym') || n.includes('club')) return Dumbbell;
-    if (n.includes('clean') || n.includes('housekeep') || n.includes('waste')) return Sparkles;
-    if (n.includes('secur') || n.includes('cctv') || n.includes('fire') || n.includes('access')) return ShieldAlert;
-    if (n.includes('event')) return PartyPopper;
-    return Wrench;
-  };
 
   const getCategoryShort = (cat) => {
     if (!cat) return '';
@@ -128,15 +106,6 @@ export const ComplaintList = () => {
     };
     return map[cat] || cat;
   };
-
-  const categories = [
-    { id: 'All', label: 'All', icon: Wrench },
-    ...canonicalCategoryNames.map((name) => ({
-      id: name,
-      label: getCategoryShort(name),
-      icon: getCategoryIconForName(name)
-    }))
-  ];
 
   const getComplaintScope = (cmp) => {
     const loc = (cmp.location || '').toLowerCase();
@@ -222,6 +191,26 @@ export const ComplaintList = () => {
   const tower3Complaints = complaints.filter(c => getComplaintScope(c) === 'Golden Tower 3');
   const commonAreaComplaints = complaints.filter(c => getComplaintScope(c) === 'Common Area');
 
+  const categoryStartsWithQuery = (cmp, q) => {
+    const fullCat = String(cmp?.category || '').toLowerCase();
+    const shortCat = String(getCategoryShort(cmp?.category) || '').toLowerCase();
+    return (
+      shortCat.startsWith(q) ||
+      fullCat.startsWith(q) ||
+      fullCat.split(/[\s/&,-]+/).some((w) => w && w.startsWith(q))
+    );
+  };
+
+  const normalizedQuery = searchTerm.trim().toLowerCase();
+  const hasCategoryMatchInComplaints = Boolean(
+    normalizedQuery && complaints.some((c) => categoryStartsWithQuery(c, normalizedQuery))
+  );
+  const isKnownCategoryPrefix = Boolean(
+    normalizedQuery && (serviceCategories || []).some((catName) =>
+      String(catName || '').toLowerCase().split(/[\s/&,-]+/).some((w) => w && w.startsWith(normalizedQuery))
+    )
+  );
+
   const filteredComplaints = complaints.filter(cmp => {
     const cmpApt = (cmp.apartment || '').toLowerCase();
     const selApt = (selectedApartment || '').toLowerCase();
@@ -237,22 +226,22 @@ export const ComplaintList = () => {
       ? true 
       : normalizedStatus === statusFilter;
     const matchesPriority = priorityFilter === 'All' || cmp.priority === priorityFilter;
-    const matchesCategory = activeCategory === 'All' || 
-      cmp.category === activeCategory ||
-      (activeCategory === 'Function Hall' && (
-        cmp.category === 'Function Hall' ||
-        cmp.category === 'Function Haul' ||
-        cmp.category === 'function haul' ||
-        (cmp.location && (cmp.location.toLowerCase().includes('hall') || cmp.location.toLowerCase().includes('haul') || cmp.location.toLowerCase().includes('banquet') || cmp.location.toLowerCase().includes('function'))) ||
-        (cmp.title && (cmp.title.toLowerCase().includes('hall') || cmp.title.toLowerCase().includes('haul') || cmp.title.toLowerCase().includes('banquet')))
-      ));
+    const matchesCategory = doesCategoryMatchSelection(cmp.category, selectedCategories);
     const matchesScope = selectedScope === 'All' || getComplaintScope(cmp) === selectedScope;
-    const matchesSearch = 
-      cmp.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      cmp.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      cmp.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      cmp.submittedBy.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (cmp.assignedTo && cmp.assignedTo.toLowerCase().includes(searchTerm.toLowerCase()));
+    const matchesSearch = !normalizedQuery
+      ? true
+      : (hasCategoryMatchInComplaints || isKnownCategoryPrefix)
+        ? categoryStartsWithQuery(cmp, normalizedQuery)
+        : (
+          String(cmp.category || '').toLowerCase().includes(normalizedQuery) ||
+          String(getCategoryShort(cmp.category) || '').toLowerCase().includes(normalizedQuery) ||
+          String(cmp.title || '').toLowerCase().includes(normalizedQuery) ||
+          String(cmp.id || '').toLowerCase().includes(normalizedQuery) ||
+          String(cmp.location || '').toLowerCase().includes(normalizedQuery) ||
+          String(cmp.flatNumber || '').toLowerCase().includes(normalizedQuery) ||
+          String(cmp.submittedBy || '').toLowerCase().includes(normalizedQuery) ||
+          (cmp.assignedTo && cmp.assignedTo.toLowerCase().includes(normalizedQuery))
+        );
 
     return matchesApt && matchesStatus && matchesPriority && matchesCategory && matchesScope && matchesSearch;
   });
@@ -360,73 +349,6 @@ export const ComplaintList = () => {
         />
       </div>
 
-      {/* Horizontal Asset Category Selector (Icon-driven, less text) */}
-      <div style={{
-        display: 'flex',
-        gap: '8px',
-        overflowX: 'auto',
-        paddingBottom: '4px'
-      }}>
-        {categories.map(cat => {
-          const isSelected = cat.id === 'All' 
-            ? (activeCategory === 'All' && selectedScope === 'All')
-            : (activeCategory === cat.id);
-          const Icon = cat.icon;
-          const count = cat.id === 'All' 
-            ? complaints.length 
-            : complaints.filter(c => 
-                c.category === cat.id || 
-                (cat.id === 'Function Hall' && (
-                  c.category === 'Function Hall' ||
-                  c.category === 'Function Haul' ||
-                  c.category === 'function haul' ||
-                  (c.location && (c.location.toLowerCase().includes('hall') || c.location.toLowerCase().includes('haul') || c.location.toLowerCase().includes('banquet') || c.location.toLowerCase().includes('function'))) ||
-                  (c.title && (c.title.toLowerCase().includes('hall') || c.title.toLowerCase().includes('haul') || c.title.toLowerCase().includes('banquet')))
-                ))
-              ).length;
-
-          return (
-            <button
-              key={cat.id}
-              onClick={() => {
-                setActiveCategory(cat.id);
-                if (cat.id === 'All') {
-                  setSelectedScope('All');
-                }
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                border: isSelected ? '1px solid #2563EB' : '1px solid var(--border-color)',
-                backgroundColor: isSelected ? 'rgba(37, 99, 235, 0.15)' : 'var(--card-bg)',
-                color: isSelected ? 'var(--electric-blue)' : 'var(--text-secondary)',
-                fontWeight: isSelected ? 700 : 500,
-                fontSize: '0.8125rem',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <Icon size={16} strokeWidth={1.5} style={{ color: isSelected ? 'var(--electric-blue)' : 'var(--text-muted)' }} />
-              <span>{cat.label}</span>
-              <span style={{
-                backgroundColor: isSelected ? 'var(--electric-blue)' : 'var(--bg-hover)',
-                color: isSelected ? '#FFFFFF' : 'var(--text-secondary)',
-                fontSize: '0.6875rem',
-                fontWeight: 700,
-                padding: '1px 6px',
-                borderRadius: '10px'
-              }}>
-                {count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
       {/* Filter and Search Bar */}
       <div style={{
         backgroundColor: 'var(--card-bg, #FFFFFF)',
@@ -445,13 +367,21 @@ export const ComplaintList = () => {
             <Search size={14} style={{ position: 'absolute', left: '10px', top: '10px', color: '#94A3B8' }} />
             <input 
               type="text" 
-              placeholder="Search ticket ID, asset, person..." 
+              placeholder="Search category, ticket ID, asset, person..." 
               className="form-control"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
               style={{ paddingLeft: '32px', height: '36px', fontSize: '0.8125rem', borderRadius: '6px' }}
             />
           </div>
+
+          {/* Service Categories Multi-Select Dropdown (Live SQL) */}
+          <ServiceCategoriesDropdown
+            categories={serviceCategories}
+            selectedCategories={selectedCategories}
+            onChange={setSelectedCategories}
+            height="36px"
+          />
 
           {/* Status Dropdown */}
           <select 
@@ -494,16 +424,16 @@ export const ComplaintList = () => {
         boxShadow: 'var(--shadow-sm)'
       }}>
         <div className="table-responsive">
-          <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <table className="table" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border-color, #E2E8F0)', backgroundColor: 'var(--bg-hover, #F8FAFC)' }}>
-                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', width: '50px', textAlign: 'center' }}>S.NO</th>
-                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>CATEGORY</th>
-                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>LOCATION</th>
-                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>ASSIGNED TECHNICIAN</th>
-                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>STATUS</th>
-                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', textAlign: 'center' }}>IMAGE</th>
-                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', textAlign: 'right' }}>ACTION</th>
+                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', width: '7%', textAlign: 'center' }}>S.NO</th>
+                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', width: '15%' }}>CATEGORY</th>
+                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', width: '25%' }}>LOCATION</th>
+                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', width: '17%', textAlign: 'center' }}>ASSIGNED TECHNICIAN</th>
+                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', width: '13%' }}>STATUS</th>
+                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', width: '9%', textAlign: 'center' }}>IMAGE</th>
+                <th style={{ padding: '8px 10px', fontSize: '0.675rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', width: '14%', textAlign: 'center' }}>ACTION</th>
               </tr>
             </thead>
             <tbody>
@@ -515,7 +445,9 @@ export const ComplaintList = () => {
                 </tr>
               ) : (
                 filteredComplaints.map((cmp, index) => {
-                  const isAwaitingApproval = !isComplaintApproved(cmp);
+                  const normalizedStatus = getNormalizedComplaintStatus(cmp);
+                  const isRejected = normalizedStatus === 'Rejected';
+                  const isAwaitingApproval = !isRejected && !isComplaintApproved(cmp);
                   const isPending = cmp.status === 'Pending' || cmp.status === 'Submitted';
                   const isInProgress = cmp.status === 'In Progress' || cmp.status === 'Assigned';
 
@@ -526,11 +458,13 @@ export const ComplaintList = () => {
                   return (
                     <tr 
                       key={cmp.id} 
+                      onClick={() => setSelectedComplaint(cmp)}
                       style={{ 
                         borderBottom: '1px solid var(--border-color)',
                         borderLeft: `3px solid ${rowAccent}`,
                         backgroundColor: 'transparent',
-                        transition: 'background-color 0.15s ease'
+                        transition: 'background-color 0.15s ease',
+                        cursor: 'pointer'
                       }}
                       onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--bg-hover)'}
                       onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
@@ -571,15 +505,30 @@ export const ComplaintList = () => {
                       </td>
 
                       {/* LOCATION */}
-                      <td style={{ padding: '8px 10px', maxWidth: '280px' }}>
-                        <div style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      <td style={{ padding: '8px 10px', overflow: 'hidden' }}>
+                        <div style={{
+                          fontSize: '0.76rem',
+                          fontWeight: 600,
+                          color: 'var(--text-primary)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap'
+                        }}>
                           {[
                             cmp.apartment || 'Community',
                             cmp.tower && cmp.tower !== cmp.apartment ? cmp.tower : '',
                             cmp.flatNumber ? `Flat ${cmp.flatNumber}` : ''
                           ].filter(Boolean).join(' • ')}
                         </div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', lineHeight: 1.35, marginTop: '2px', whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                        <div style={{
+                          fontSize: '0.7rem',
+                          color: 'var(--text-secondary)',
+                          lineHeight: 1.35,
+                          marginTop: '2px',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap'
+                        }}>
                           {[
                             cmp.location && cmp.location !== cmp.tower ? cmp.location : '',
                             cmp.title && cmp.title !== cmp.location ? cmp.title : ''
@@ -588,9 +537,9 @@ export const ComplaintList = () => {
                       </td>
 
                       {/* ASSIGNED TECHNICIAN */}
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                         {cmp.assignedTo && cmp.assignedTo !== 'Unassigned' ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                             <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10B981', display: 'inline-block' }} />
                             <span>{cmp.assignedTo.split('(')[0].trim()}</span>
                           </div>
@@ -655,7 +604,10 @@ export const ComplaintList = () => {
 
                           return (
                             <div
-                              onClick={() => setSelectedComplaint(cmp)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedComplaint(cmp);
+                              }}
                               style={{
                                 position: 'relative',
                                 width: '44px',
@@ -731,36 +683,64 @@ export const ComplaintList = () => {
                       </td>
 
                       {/* ACTION */}
-                      <td style={{ padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          <button
-                            onClick={() => setSelectedComplaint(cmp)}
-                            style={{
-                              backgroundColor: isAwaitingApproval ? 'rgba(245, 158, 11, 0.15)' : 'transparent',
-                              border: isAwaitingApproval ? '1px solid #F59E0B' : '1px solid var(--border-color)',
-                              color: isAwaitingApproval ? '#F59E0B' : 'var(--electric-blue)',
-                              padding: '4px 9px',
-                              borderRadius: '5px',
-                              fontSize: '0.7rem',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px',
-                              transition: 'all 0.15s ease'
-                            }}
-                            onMouseEnter={e => {
-                              e.currentTarget.style.backgroundColor = 'rgba(37, 99, 235, 0.15)';
-                              e.currentTarget.style.borderColor = 'var(--electric-blue)';
-                            }}
-                            onMouseLeave={e => {
-                              e.currentTarget.style.backgroundColor = isAwaitingApproval ? 'rgba(245, 158, 11, 0.15)' : 'transparent';
-                              e.currentTarget.style.borderColor = isAwaitingApproval ? '#F59E0B' : 'var(--border-color)';
-                            }}
-                          >
-                            <span>{isAwaitingApproval ? 'Review & Approve' : 'Manage'}</span>
-                            <ChevronRight size={12} />
-                          </button>
+                          {isRejected ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedComplaint(cmp);
+                              }}
+                              style={{
+                                backgroundColor: '#FEE2E2',
+                                border: '1px solid #FCA5A5',
+                                color: '#991B1B',
+                                padding: '4px 10px',
+                                borderRadius: '5px',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px'
+                              }}
+                            >
+                              <span>Rejected</span>
+                            </button>
+                          ) : (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedComplaint(cmp);
+                              }}
+                              style={{
+                                backgroundColor: isAwaitingApproval ? 'rgba(245, 158, 11, 0.15)' : 'transparent',
+                                border: isAwaitingApproval ? '1px solid #F59E0B' : '1px solid var(--border-color)',
+                                color: isAwaitingApproval ? '#F59E0B' : 'var(--electric-blue)',
+                                padding: '4px 9px',
+                                borderRadius: '5px',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px',
+                                transition: 'all 0.15s ease'
+                              }}
+                              onMouseEnter={e => {
+                                e.currentTarget.style.backgroundColor = 'rgba(37, 99, 235, 0.15)';
+                                e.currentTarget.style.borderColor = 'var(--electric-blue)';
+                              }}
+                              onMouseLeave={e => {
+                                e.currentTarget.style.backgroundColor = isAwaitingApproval ? 'rgba(245, 158, 11, 0.15)' : 'transparent';
+                                e.currentTarget.style.borderColor = isAwaitingApproval ? '#F59E0B' : 'var(--border-color)';
+                              }}
+                            >
+                              <span>{isAwaitingApproval ? 'Review & Approve' : 'Manage'}</span>
+                              <ChevronRight size={12} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

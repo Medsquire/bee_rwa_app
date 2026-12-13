@@ -253,7 +253,9 @@ export const rwaApi = {
     const locationObj = typeof body.location === 'string'
       ? {
           towerName: body.tower || body.apartment || '',
-          placeName: body.location,
+          floor: body.floor || '',
+          placeName: body.placeName || body.location,
+          commonAreaType: body.commonAreaDetail || '',
           description: body.location
         }
       : (body.location || {});
@@ -266,7 +268,7 @@ export const rwaApi = {
       location: locationObj,
       category: body.category,
       title: body.title,
-      description: body.description,
+      description: body.description ?? '',
       priority: body.priority || 'Normal',
       complaintScope: body.complaintScope || (body.apartment === 'Common Area' ? 'Common Area' : 'Common Area'),
       submittedById: String(body.submittedById || storedUser?.userId || storedUser?.id || 'RWA-PORTAL'),

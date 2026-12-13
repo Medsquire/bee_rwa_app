@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ApartmentBadge, StatusPill, StatCard, Modal } from '../components/CommonUI';
+import rwaApi from '../services/rwaApi';
 import { 
   Users, 
   Search, 
@@ -39,11 +40,12 @@ export const ResidentDirectory = () => {
   const [viewMode, setViewMode] = useState('tower-floor-flat'); // 'tower-floor-flat' or 'list'
   
   // Complex & Tower / Floor selectors (hydrated from live database)
-  const [selectedComplex, setSelectedComplex] = useState(selectedApartment || 'All');
+  const [selectedComplex, setSelectedComplex] = useState(apartments?.[0]?.name || 'Golden Apartment');
   const [selectedTower, setSelectedTower] = useState('All');
   const [selectedFloor, setSelectedFloor] = useState('All');
   const [occupancyFilter, setOccupancyFilter] = useState('All');
   const [showTowerFloorFilters, setShowTowerFloorFilters] = useState(false);
+  const [propertyBlocksMap, setPropertyBlocksMap] = useState({});
   const [selectedResidentModal, setSelectedResidentModal] = useState(null);
   const [isEditingModal, setIsEditingModal] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -99,8 +101,34 @@ export const ResidentDirectory = () => {
   const listTableRef = useRef(null);
 
   useEffect(() => {
+    if (!Array.isArray(apartments) || apartments.length === 0) return;
+    let cancelled = false;
+    Promise.allSettled(
+      apartments.map(async (apt) => ({
+        propertyId: String(apt.id || ''),
+        blocks: await rwaApi.getPropertyBlocks(apt.id)
+      }))
+    ).then((results) => {
+      if (cancelled) return;
+      const nextMap = {};
+      results.forEach((res) => {
+        if (res.status === 'fulfilled' && res.value?.propertyId) {
+          nextMap[res.value.propertyId] = Array.isArray(res.value.blocks) ? res.value.blocks : [];
+        }
+      });
+      setPropertyBlocksMap(nextMap);
+    });
+    return () => { cancelled = true; };
+  }, [apartments]);
+
+  useEffect(() => {
     setListPage(1);
   }, [searchTerm, typeFilter, selectedApartment, selectedComplex]);
+
+  useEffect(() => {
+    setSelectedTower('All');
+    setSelectedFloor('All');
+  }, [selectedComplex]);
 
   const scrollToTop = () => {
     const mainWrapper = document.querySelector('.main-wrapper') || document.querySelector('main');
@@ -118,79 +146,182 @@ export const ResidentDirectory = () => {
     scrollToTop();
   };
 
-  // Dynamic tower mapping built strictly from live database properties & residents
+  // Only Flat Owners or Tenants (exclude family members). If a Tenant occupies the flat, display the Tenant.
+  const primaryResidents = useMemo(() => {
+    const valid = (residents || []).filter((r) => {
+      const t = String(r.type || r.residentType || '').trim().toLowerCase();
+      return t === 'flat owner' || t === 'owner' || t === 'tenant';
+    });
+
+    const flatGroups = new Map();
+    valid.forEach((r) => {
+      const propKey = String(r.propertyId || r.apartment || '').trim().toLowerCase();
+      const blkKey = String(r.blockCode || r.tower || '').trim().toLowerCase();
+      const flKey = String(r.floor || r.floorNumber || 1);
+      const flatKey = String(r.flat || r.flatNumber || '').trim().toLowerCase();
+      const key = `${propKey}|${blkKey}|${flKey}|${flatKey}`;
+      if (!flatGroups.has(key)) flatGroups.set(key, []);
+      flatGroups.get(key).push(r);
+    });
+
+    const chosen = [];
+    flatGroups.forEach((group) => {
+      const tenants = group.filter((r) => String(r.type || r.residentType || '').trim().toLowerCase() === 'tenant');
+      chosen.push(tenants.length > 0 ? tenants[0] : group[0]);
+    });
+    return chosen;
+  }, [residents]);
+
+  const complexPrimaryResidents = useMemo(() => {
+    if (selectedComplex === 'All') return primaryResidents;
+    return primaryResidents.filter((r) => String(r.apartment || '').trim().toLowerCase() === selectedComplex.trim().toLowerCase());
+  }, [primaryResidents, selectedComplex]);
+
+  // Dynamic tower mapping built strictly from live SQL property blocks & residents
   const allTowers = useMemo(() => {
-    const towerMap = new Map();
+    const towers = [];
+    const seenKeys = new Set();
     const colors = ['#2563EB', '#F59E0B', '#10B981', '#8B5CF6'];
     let colorIdx = 0;
 
-    (apartments || []).forEach((apt) => {
-      const blocks = Array.isArray(apt.blocks) ? apt.blocks : Array.isArray(apt.towers) ? apt.towers : [];
+    const targetApartments = selectedComplex === 'All'
+      ? (apartments || [])
+      : (apartments || []).filter((a) => String(a.name || '').trim().toLowerCase() === selectedComplex.trim().toLowerCase());
+
+    targetApartments.forEach((apt) => {
+      const propId = String(apt.id || '');
+      const aptName = apt.name || '';
+      const blocks = Array.isArray(propertyBlocksMap[propId]) && propertyBlocksMap[propId].length > 0
+        ? propertyBlocksMap[propId]
+        : (Array.isArray(apt.blocks) ? apt.blocks : Array.isArray(apt.towers) ? apt.towers : []);
+
       blocks.forEach((blk) => {
-        const name = blk.name || blk.blockName || blk.code || 'Block';
-        if (!towerMap.has(name)) {
-          towerMap.set(name, {
-            code: name,
-            name,
-            complex: apt.name || '',
-            prefix: blk.code || blk.prefix || name,
-            altPrefix: blk.code || '',
-            floors: Number(blk.floors || blk.totalFloors || 1),
-            unitsPerFloor: Number(blk.unitsPerFloor || 4),
-            color: colors[colorIdx++ % colors.length]
-          });
-        }
+        const blkName = blk.name || blk.blockName || blk.code || 'Tower';
+        const blkCode = blk.code || blk.prefix || blkName;
+        const uniqueKey = `${propId}|${blkCode}`;
+        if (seenKeys.has(uniqueKey)) return;
+        seenKeys.add(uniqueKey);
+
+        const rawFloors = Array.isArray(blk.floors) ? blk.floors : [];
+        const normalizedFloors = rawFloors
+          .map((fl) => ({
+            floorNumber: Number(fl.floorNumber || 1),
+            flats: (Array.isArray(fl.flats) ? fl.flats : [])
+              .map((ft) => ({ number: String(ft.number || ft.flatNumber || '') }))
+              .filter((ft) => ft.number)
+              .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }))
+          }))
+          .sort((a, b) => a.floorNumber - b.floorNumber);
+
+        const totalFloors = Number(blk.floorsCount || blk.totalFloors || normalizedFloors.length || 1);
+        const totalFlatsInBlk = Number(
+          blk.flatsCount ||
+          normalizedFloors.reduce((s, fl) => s + fl.flats.length, 0) ||
+          0
+        );
+
+        towers.push({
+          code: uniqueKey,
+          propertyId: propId,
+          name: blkName,
+          complex: aptName,
+          prefix: blkCode,
+          altPrefix: blkName,
+          floors: totalFloors,
+          totalFlatsCount: totalFlatsInBlk,
+          floorsList: normalizedFloors,
+          unitsPerFloor: normalizedFloors[0]?.flats?.length || Number(blk.unitsPerFloor || 0),
+          color: colors[colorIdx++ % colors.length]
+        });
       });
     });
 
-    (residents || []).forEach((r) => {
-      const towerName = r.tower || r.blockName || r.apartment || 'Resident Units';
-      if (!towerMap.has(towerName)) {
-        towerMap.set(towerName, {
-          code: towerName,
-          name: towerName,
+    if (towers.length === 0) {
+      complexPrimaryResidents.forEach((r) => {
+        const blkName = r.tower || r.blockName || r.apartment || 'Tower 1';
+        const uniqueKey = `${r.propertyId || r.apartment}|${r.blockCode || blkName}`;
+        if (seenKeys.has(uniqueKey)) return;
+        seenKeys.add(uniqueKey);
+        towers.push({
+          code: uniqueKey,
+          propertyId: String(r.propertyId || ''),
+          name: blkName,
           complex: r.apartment || '',
-          prefix: r.blockCode || '',
-          altPrefix: '',
-          floors: 1,
+          prefix: r.blockCode || blkName,
+          altPrefix: blkName,
+          floors: Number(r.floor || 1),
+          totalFlatsCount: 0,
+          floorsList: [],
           unitsPerFloor: 0,
           color: colors[colorIdx++ % colors.length]
         });
-      }
-      const entry = towerMap.get(towerName);
-      const flr = Number(r.floor || r.floorNumber || 1);
-      if (flr > entry.floors) entry.floors = flr;
-    });
+      });
+    }
 
-    return Array.from(towerMap.values());
-  }, [apartments, residents]);
+    return towers;
+  }, [apartments, propertyBlocksMap, selectedComplex, complexPrimaryResidents]);
 
   const currentComplexTowers = allTowers;
-  const currentTowerObj = allTowers.find(t => t.code === selectedTower) || allTowers[0] || {
-    code: 'All',
-    name: 'No Towers',
-    complex: '',
-    prefix: '',
-    altPrefix: '',
-    floors: 0,
-    unitsPerFloor: 0
+  const maxTowerFloor = useMemo(() => {
+    if (selectedTower !== 'All') {
+      const t = allTowers.find((tw) => tw.code === selectedTower);
+      return Number(t?.floors || 1);
+    }
+    return Math.max(1, ...allTowers.map((t) => Number(t.floors || 1)));
+  }, [allTowers, selectedTower]);
+
+  const currentTowerObj = selectedTower === 'All'
+    ? {
+        code: 'All',
+        name: selectedComplex === 'All' ? 'All Apartments & Towers' : `${selectedComplex} (All Towers)`,
+        complex: selectedComplex,
+        prefix: '',
+        altPrefix: '',
+        floors: maxTowerFloor,
+        unitsPerFloor: 0,
+        color: '#2563EB'
+      }
+    : (allTowers.find(t => t.code === selectedTower) || allTowers[0] || {
+        code: 'All',
+        name: 'No Towers',
+        complex: selectedComplex,
+        prefix: '',
+        altPrefix: '',
+        floors: 0,
+        unitsPerFloor: 0,
+        color: '#2563EB'
+      });
+
+  const doesResidentMatchTower = (res, tow) => {
+    if (!res || !tow) return false;
+    const sameProp =
+      (!tow.propertyId || !res.propertyId || String(res.propertyId) === String(tow.propertyId)) &&
+      (!tow.complex || !res.apartment || res.apartment.trim().toLowerCase() === tow.complex.trim().toLowerCase());
+    if (!sameProp) return false;
+    const resBlk = String(res.blockCode || '').trim().toLowerCase();
+    const resTower = String(res.tower || '').trim().toLowerCase();
+    const towPrefix = String(tow.prefix || '').trim().toLowerCase();
+    const towName = String(tow.name || '').trim().toLowerCase();
+    return (towPrefix && (resBlk === towPrefix || resTower === towPrefix)) || (towName && resTower === towName);
   };
 
   // Overall flats count across live towers
   const totalFlatsCount = useMemo(() => {
     return allTowers.reduce((sum, tow) => {
+      const fromMeta = Number(tow.totalFlatsCount || 0);
+      if (fromMeta > 0) return sum + fromMeta;
       let towerFlats = 0;
       for (let f = 1; f <= tow.floors; f++) {
-        const units = tow.getUnitsForFloor ? tow.getUnitsForFloor(f) : tow.unitsPerFloor;
-        towerFlats += units;
+        towerFlats += tow.unitsPerFloor || 0;
       }
-      return sum + Math.max(towerFlats, (residents || []).filter(r => (r.tower || r.blockName) === tow.code).length);
+      return sum + Math.max(towerFlats, complexPrimaryResidents.filter((r) => doesResidentMatchTower(r, tow)).length);
     }, 0);
-  }, [allTowers, residents]);
+  }, [allTowers, complexPrimaryResidents]);
 
   // Helper to get tower and floor for a resident
   const getResidentLocation = (res) => {
-    const tower = res.tower || res.blockName || res.apartment || currentTowerObj.code || '';
+    const matchedTower = allTowers.find((t) => doesResidentMatchTower(res, t));
+    const tower = res.tower || res.blockName || res.apartment || '';
     let floor = res.floor || res.floorNumber;
     if (!floor && res.flat) {
       const match = String(res.flat).match(/(\d+)/);
@@ -201,20 +332,21 @@ export const ResidentDirectory = () => {
         floor = 1;
       }
     }
-    return { tower, floor: floor || 1 };
+    return { tower, towerKey: matchedTower?.code || '', floor: Number(floor || 1) };
   };
 
-  // Enriched residents list with tower & floor numbers
+  // Enriched primary residents list (Owners / Tenants only)
   const enrichedResidents = useMemo(() => {
-    return residents.map(r => {
+    return complexPrimaryResidents.map(r => {
       const loc = getResidentLocation(r);
       return {
         ...r,
         tower: loc.tower,
+        towerKey: loc.towerKey,
         floor: loc.floor
       };
     });
-  }, [residents]);
+  }, [complexPrimaryResidents, allTowers]);
 
   // Helper to check if a flat or resident matches search term
   const isFlatMatching = (flatItem, rawTerm) => {
@@ -236,7 +368,9 @@ export const ResidentDirectory = () => {
       }
     }
 
-    // 3. Resident attributes match
+    // 3. Tower, apartment, and resident attributes match
+    if (flatItem.towerName && flatItem.towerName.toLowerCase().includes(term)) return true;
+    if (flatItem.apartmentName && flatItem.apartmentName.toLowerCase().includes(term)) return true;
     const res = flatItem.resident;
     if (res) {
       if (res.name && res.name.toLowerCase().includes(term)) return true;
@@ -251,37 +385,29 @@ export const ResidentDirectory = () => {
     return false;
   };
 
-  // Automatically switch tower if user searches for another tower prefix
-  useEffect(() => {
-    const term = searchTerm.trim().toLowerCase();
-    if (term.startsWith('gt2') || term.includes('golden tower 2') || term.startsWith('tower 2')) {
-      if (selectedTower !== 'Golden Tower 2') setSelectedTower('Golden Tower 2');
-    } else if (term.startsWith('gt3') || term.includes('golden tower 3') || term.startsWith('tower 3')) {
-      if (selectedTower !== 'Golden Tower 3') setSelectedTower('Golden Tower 3');
-    } else if (term.startsWith('gt1') || term.includes('golden tower 1') || term.startsWith('tower 1')) {
-      if (selectedTower !== 'Golden Tower 1') setSelectedTower('Golden Tower 1');
-    }
-  }, [searchTerm, selectedTower]);
-
   // Filtered residents for list view
   const filteredResidents = useMemo(() => {
-    return enrichedResidents.filter(r => {
-      const matchesComplex = selectedComplex === 'All' || 
-        r.apartment === selectedComplex ||
-        (selectedComplex === 'Golden Apartment' && (
-          r.apartment === 'Golden Apartment' ||
-          r.apartment?.toLowerCase().includes('tower') ||
-          r.apartment?.toLowerCase().includes('golden')
-        ));
-      const matchesType = typeFilter === 'All' || r.type === typeFilter;
-      const matchesTower = selectedTower === 'All' || r.tower === selectedTower;
-      const matchesFloor = selectedFloor === 'All' || r.floor === Number(selectedFloor);
-      
-      const fakeFlatItem = { flatNo: r.flat, resident: r, occupied: true };
-      const matchesSearch = isFlatMatching(fakeFlatItem, searchTerm);
+    return enrichedResidents
+      .filter(r => {
+        const matchesComplex = selectedComplex === 'All' ||
+          r.apartment?.toLowerCase() === selectedComplex.toLowerCase();
+        const matchesType = typeFilter === 'All' || r.type === typeFilter;
+        const matchesTower = selectedTower === 'All' || r.towerKey === selectedTower || r.tower === selectedTower;
+        const matchesFloor = selectedFloor === 'All' || Number(r.floor) === Number(selectedFloor);
 
-      return matchesComplex && matchesType && matchesSearch && (viewMode === 'list' ? true : matchesTower && matchesFloor);
-    });
+        const fakeFlatItem = { flatNo: r.flat, resident: r, occupied: true };
+        const matchesSearch = isFlatMatching(fakeFlatItem, searchTerm);
+
+        return matchesComplex && matchesType && matchesSearch && (viewMode === 'list' ? true : matchesTower && matchesFloor);
+      })
+      .slice()
+      .sort((a, b) => {
+        const flDiff = Number(a.floor || 1) - Number(b.floor || 1);
+        if (flDiff !== 0) return flDiff;
+        const tCmp = String(a.tower || '').localeCompare(String(b.tower || ''), undefined, { numeric: true });
+        if (tCmp !== 0) return tCmp;
+        return String(a.flat || '').localeCompare(String(b.flat || ''), undefined, { numeric: true });
+      });
   }, [enrichedResidents, selectedComplex, typeFilter, selectedTower, selectedFloor, searchTerm, viewMode]);
 
   // List Directory Pagination Calculations
@@ -300,49 +426,85 @@ export const ResidentDirectory = () => {
     }
   };
 
-  // Generate floor structure for the selected tower
+  // Generate floor structure in ascending order (Floor 1 -> Floor N) with all flats sorted order-wise
   const floorHierarchy = useMemo(() => {
-    const totalFloors = currentTowerObj.floors;
+    const activeTowers = selectedTower === 'All'
+      ? allTowers
+      : allTowers.filter((t) => t.code === selectedTower);
+
+    const totalFloors = Math.max(
+      1,
+      ...activeTowers.map((t) => Number(t.floors || 1)),
+      ...enrichedResidents.map((r) => Number(r.floor || 1))
+    );
     const floorsArray = [];
 
-    for (let f = totalFloors; f >= 1; f--) {
-      // Find residents living on this floor of this tower
-      const floorResidents = enrichedResidents.filter(r => r.tower === currentTowerObj.code && r.floor === f);
+    for (let f = 1; f <= totalFloors; f++) {
+      const floorResidents = enrichedResidents.filter((r) =>
+        Number(r.floor || 1) === f &&
+        (selectedTower === 'All' || r.towerKey === selectedTower)
+      );
 
-      // Expected flats on this floor
-      const prefix = currentTowerObj.prefix;
       const flatsOnFloor = [];
 
-      const unitsCount = currentTowerObj.getUnitsForFloor 
-        ? currentTowerObj.getUnitsForFloor(f) 
-        : currentTowerObj.unitsPerFloor;
+      activeTowers.forEach((tow) => {
+        const floorMeta = (tow.floorsList || []).find((fl) => Number(fl.floorNumber) === f);
+        let flatNumbers = (floorMeta?.flats || []).map((ft) => String(ft.number));
 
-      for (let u = 1; u <= unitsCount; u++) {
-        const flatNo = `${prefix}-${f}${u < 10 ? '0' + u : u}`;
-        const altNo = currentTowerObj.altPrefix ? `${currentTowerObj.altPrefix}-${f}${u < 10 ? '0' + u : u}` : null;
+        if (flatNumbers.length === 0 && tow.unitsPerFloor > 0) {
+          for (let u = 1; u <= tow.unitsPerFloor; u++) {
+            flatNumbers.push(`${f}${u < 10 ? '0' + u : u}`);
+          }
+        }
 
-        const residentFound = floorResidents.find(r => 
-          r.flat === flatNo || 
-          r.flat?.startsWith(flatNo) ||
-          (altNo && (r.flat === altNo || r.flat?.startsWith(altNo)))
-        );
+        const towerFloorResidents = floorResidents.filter((r) => doesResidentMatchTower(r, tow));
+        const seenFlatNumbers = new Set();
 
-        flatsOnFloor.push({
-          flatNo,
-          resident: residentFound || null,
-          occupied: !!residentFound
+        flatNumbers
+          .slice()
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+          .forEach((flatNum) => {
+            seenFlatNumbers.add(flatNum.toLowerCase());
+            const residentFound = towerFloorResidents.find(
+              (r) => String(r.flat || '').trim().toLowerCase() === flatNum.toLowerCase()
+            );
+            flatsOnFloor.push({
+              flatNo: flatNum,
+              towerKey: tow.code,
+              towerName: tow.name,
+              apartmentName: tow.complex,
+              resident: residentFound || null,
+              occupied: !!residentFound
+            });
+          });
+
+        // Include any occupied flat in SQL not listed in floor metadata
+        towerFloorResidents.forEach((r) => {
+          const rf = String(r.flat || '').trim();
+          if (rf && !seenFlatNumbers.has(rf.toLowerCase())) {
+            flatsOnFloor.push({
+              flatNo: rf,
+              towerKey: tow.code,
+              towerName: tow.name,
+              apartmentName: tow.complex,
+              resident: r,
+              occupied: true
+            });
+          }
+        });
+      });
+
+      if (flatsOnFloor.length > 0) {
+        floorsArray.push({
+          floorNumber: f,
+          residents: floorResidents,
+          flats: flatsOnFloor
         });
       }
-
-      floorsArray.push({
-        floorNumber: f,
-        residents: floorResidents,
-        flats: flatsOnFloor
-      });
     }
 
     return floorsArray;
-  }, [currentTowerObj, enrichedResidents]);
+  }, [allTowers, selectedTower, enrichedResidents]);
 
   // Filtered floors based on floor selection, occupancy filter, and search query
   const visibleFloorsList = useMemo(() => {
@@ -374,7 +536,7 @@ export const ResidentDirectory = () => {
 
   // Check if search query matches residents in other towers
   const otherTowerMatches = useMemo(() => {
-    if (!searchTerm.trim()) return [];
+    if (!searchTerm.trim() || selectedTower === 'All') return [];
     const cleanTerm = searchTerm.trim().toLowerCase().replace(/[-\s]/g, '');
     const term = searchTerm.trim().toLowerCase();
 
@@ -382,7 +544,7 @@ export const ResidentDirectory = () => {
       .filter(t => t.code !== selectedTower)
       .map(tow => {
         const matches = enrichedResidents.filter(r => {
-          if (r.tower !== tow.code) return false;
+          if (r.towerKey !== tow.code) return false;
           const flatClean = (r.flat || '').toLowerCase().replace(/[-\s]/g, '');
           const nameLower = (r.name || '').toLowerCase();
           const phoneClean = (r.phone || '').replace(/[\s-]/g, '');
@@ -412,21 +574,21 @@ export const ResidentDirectory = () => {
     return visibleFloorsList.slice(startIndex, startIndex + FLOORS_PER_PAGE);
   }, [visibleFloorsList, currentFloorPage]);
 
-  const ownersCount = residents.filter(r => r.type === 'Flat Owner').length;
-  const tenantsCount = residents.filter(r => r.type === 'Tenant').length;
+  const ownersCount = enrichedResidents.filter(r => r.type === 'Flat Owner').length;
+  const tenantsCount = enrichedResidents.filter(r => r.type === 'Tenant').length;
 
   // Tower level occupancy stats
   const currentTowerStats = useMemo(() => {
-    let flats = 0;
-    for (let f = 1; f <= currentTowerObj.floors; f++) {
-      const u = currentTowerObj.getUnitsForFloor ? currentTowerObj.getUnitsForFloor(f) : currentTowerObj.unitsPerFloor;
-      flats += u;
-    }
-    const occupied = enrichedResidents.filter(r => r.tower === currentTowerObj.code).length;
+    const flats = currentTowerObj.code === 'All'
+      ? totalFlatsCount
+      : Number(currentTowerObj.totalFlatsCount || (currentTowerObj.floors * currentTowerObj.unitsPerFloor) || 0);
+    const occupied = currentTowerObj.code === 'All'
+      ? enrichedResidents.length
+      : enrichedResidents.filter(r => r.towerKey === currentTowerObj.code).length;
     const unoccupied = Math.max(0, flats - occupied);
     const rate = flats > 0 ? ((occupied / flats) * 100).toFixed(1) : 0;
     return { flats, occupied, unoccupied, rate };
-  }, [currentTowerObj, enrichedResidents]);
+  }, [currentTowerObj, totalFlatsCount, enrichedResidents]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -498,8 +660,8 @@ export const ResidentDirectory = () => {
       <div className="grid-cols-4" style={{ gap: '14px' }}>
         <StatCard 
           title="TOTAL RESIDENTS" 
-          value={residents.length} 
-          subtitle="Registered occupants"
+          value={enrichedResidents.length} 
+          subtitle="Owners & Tenants"
           icon={Users} 
           color="blue" 
           compact
@@ -507,7 +669,7 @@ export const ResidentDirectory = () => {
         <StatCard 
           title="FLAT OWNERS" 
           value={ownersCount}  
-          subtitle={`${Math.round((ownersCount / (residents.length || 1)) * 100)}% Title deeds`}
+          subtitle={`${Math.round((ownersCount / (enrichedResidents.length || 1)) * 100)}% Title deeds`}
           icon={Key} 
           color="indigo" 
           compact
@@ -515,7 +677,7 @@ export const ResidentDirectory = () => {
         <StatCard 
           title="TENANTS" 
           value={tenantsCount} 
-          subtitle={`${Math.round((tenantsCount / (residents.length || 1)) * 100)}% Leaseholders`}
+          subtitle={`${Math.round((tenantsCount / (enrichedResidents.length || 1)) * 100)}% Leaseholders`}
           icon={CheckCircle2} 
           color="cyan" 
           compact
@@ -553,8 +715,8 @@ export const ResidentDirectory = () => {
                 </div>
               </div>
             </div>
-            <div style={{ fontSize: '0.675rem', color: '#F59E0B', fontWeight: 600, marginTop: '3px' }}>
-              Golden Towers 1, 2, 3
+            <div style={{ fontSize: '0.675rem', color: '#F59E0B', fontWeight: 600, marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '180px' }}>
+              {selectedComplex === 'All' ? 'All Apartments' : (allTowers.map(t => t.name).join(', ') || selectedComplex)}
             </div>
           </div>
           <div style={{ 
@@ -599,7 +761,24 @@ export const ResidentDirectory = () => {
               fontSize: '0.875rem'
             }}>
               <Building2 size={16} />
-              <span>{apartments?.[0]?.name || 'Live Property Directory'}</span>
+              <select
+                value={selectedComplex}
+                onChange={(e) => setSelectedComplex(e.target.value)}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#1D4ED8',
+                  fontWeight: 800,
+                  fontSize: '0.875rem',
+                  cursor: 'pointer',
+                  outline: 'none'
+                }}
+              >
+                <option value="All">All Apartments</option>
+                {(apartments || []).map((apt) => (
+                  <option key={apt.id || apt.name} value={apt.name}>{apt.name}</option>
+                ))}
+              </select>
               <span style={{
                 fontSize: '0.6875rem',
                 backgroundColor: '#DBEAFE',
@@ -608,7 +787,7 @@ export const ResidentDirectory = () => {
                 borderRadius: '8px',
                 fontWeight: 800
               }}>
-                {allTowers.length} {allTowers.length === 1 ? 'Block' : 'Blocks'} • {residents.length} Residents
+                {allTowers.length} {allTowers.length === 1 ? 'Block' : 'Blocks'} • {enrichedResidents.length} Residents
               </span>
             </span>
           </div>
@@ -645,7 +824,7 @@ export const ResidentDirectory = () => {
                 borderRadius: '5px',
                 fontWeight: 700
               }}>
-                {selectedTower}
+                {selectedTower === 'All' ? 'All' : currentTowerObj.name}
               </span>
               <ChevronDown 
                 size={14} 
@@ -712,18 +891,15 @@ export const ResidentDirectory = () => {
           }}>
             {currentComplexTowers.map(tow => {
               const isSelected = selectedTower === tow.code;
-              const towOccupied = enrichedResidents.filter(r => r.tower === tow.code).length;
-              let towFlats = 0;
-              for (let f = 1; f <= tow.floors; f++) {
-                towFlats += (tow.getUnitsForFloor ? tow.getUnitsForFloor(f) : tow.unitsPerFloor);
-              }
+              const towOccupied = enrichedResidents.filter(r => r.towerKey === tow.code).length;
+              const towFlats = Number(tow.totalFlatsCount || (tow.floors * tow.unitsPerFloor) || 0);
               const towVacant = Math.max(0, towFlats - towOccupied);
 
               return (
                 <button
                   key={tow.code}
                   onClick={() => {
-                    setSelectedTower(tow.code);
+                    setSelectedTower(isSelected ? 'All' : tow.code);
                     setSelectedFloor('All');
                   }}
                   style={{
@@ -831,7 +1007,7 @@ export const ResidentDirectory = () => {
             }}
           >
             <option value="All">All {currentTowerObj.floors} Floors</option>
-            {Array.from({ length: currentTowerObj.floors }, (_, i) => currentTowerObj.floors - i).map(fl => (
+            {Array.from({ length: currentTowerObj.floors }, (_, i) => i + 1).map(fl => (
               <option key={fl} value={fl.toString()}>Floor {fl}</option>
             ))}
           </select>
@@ -849,7 +1025,7 @@ export const ResidentDirectory = () => {
               borderRadius: '6px'
             }}
           >
-            <option value="All">All Flats (Occupied & Vacant)</option>
+            <option value="All">All Flats (Occupied & Unoccupied)</option>
             <option value="Occupied">Occupied Flats Only</option>
             <option value="Unoccupied">Unoccupied Flats Only</option>
           </select>
@@ -862,7 +1038,7 @@ export const ResidentDirectory = () => {
           </button>
           {Array.from({ length: currentTowerObj.floors }, (_, i) => i + 1).map(fl => {
             const isSelected = selectedFloor === fl.toString() || selectedFloor === fl;
-            const resOnFloorCount = enrichedResidents.filter(r => r.tower === currentTowerObj.code && r.floor === fl).length;
+            const resOnFloorCount = enrichedResidents.filter(r => (selectedTower === 'All' || r.towerKey === currentTowerObj.code) && Number(r.floor) === fl).length;
             return (
               <button
                 key={fl}
@@ -1118,13 +1294,13 @@ export const ResidentDirectory = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {floor.flats.map((flatItem) => {
+                      {floor.flats.map((flatItem, flatIdx) => {
                         const res = flatItem.resident;
                         const isOccupied = !!res;
 
                         return (
                           <tr 
-                            key={flatItem.flatNo}
+                            key={`${flatItem.towerKey || ''}-${flatItem.flatNo}-${res?.id || flatIdx}`}
                             style={{ 
                               borderBottom: '1px solid var(--border-color)',
                               backgroundColor: isOccupied ? 'transparent' : 'rgba(245, 158, 11, 0.06)',
@@ -1136,29 +1312,36 @@ export const ResidentDirectory = () => {
                           >
                             {/* Flat No */}
                             <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span style={{ 
-                                  fontWeight: 800, 
-                                  fontSize: '0.875rem',
-                                  color: isOccupied ? 'var(--text-primary)' : '#F59E0B',
-                                  backgroundColor: searchTerm.trim() ? 'rgba(245, 158, 11, 0.2)' : 'transparent',
-                                  border: searchTerm.trim() ? '1px solid #F59E0B' : 'none',
-                                  padding: searchTerm.trim() ? '2px 6px' : '0',
-                                  borderRadius: '4px'
-                                }}>
-                                  {flatItem.flatNo}
-                                </span>
-                                {res?.designation && (
-                                  <span style={{
-                                    fontSize: '0.625rem',
-                                    fontWeight: 800,
-                                    backgroundColor: res.designation.includes('President') && !res.designation.includes('Vice') ? 'rgba(245, 158, 11, 0.15)' : 'rgba(37, 99, 235, 0.15)',
-                                    color: res.designation.includes('President') && !res.designation.includes('Vice') ? '#F59E0B' : '#60A5FA',
-                                    border: `1px solid ${res.designation.includes('President') && !res.designation.includes('Vice') ? 'rgba(245, 158, 11, 0.3)' : 'rgba(37, 99, 235, 0.3)'}`,
-                                    padding: '1px 6px',
-                                    borderRadius: '6px'
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <span style={{ 
+                                    fontWeight: 800, 
+                                    fontSize: '0.875rem',
+                                    color: isOccupied ? 'var(--text-primary)' : '#F59E0B',
+                                    backgroundColor: searchTerm.trim() ? 'rgba(245, 158, 11, 0.2)' : 'transparent',
+                                    border: searchTerm.trim() ? '1px solid #F59E0B' : 'none',
+                                    padding: searchTerm.trim() ? '2px 6px' : '0',
+                                    borderRadius: '4px'
                                   }}>
-                                    {res.designation.includes('President') && !res.designation.includes('Vice') ? '👑 Pres' : '🛡️ VP'}
+                                    {flatItem.flatNo}
+                                  </span>
+                                  {res?.designation && (
+                                    <span style={{
+                                      fontSize: '0.625rem',
+                                      fontWeight: 800,
+                                      backgroundColor: res.designation.includes('President') && !res.designation.includes('Vice') ? 'rgba(245, 158, 11, 0.15)' : 'rgba(37, 99, 235, 0.15)',
+                                      color: res.designation.includes('President') && !res.designation.includes('Vice') ? '#F59E0B' : '#60A5FA',
+                                      border: `1px solid ${res.designation.includes('President') && !res.designation.includes('Vice') ? 'rgba(245, 158, 11, 0.3)' : 'rgba(37, 99, 235, 0.3)'}`,
+                                      padding: '1px 6px',
+                                      borderRadius: '6px'
+                                    }}>
+                                      {res.designation.includes('President') && !res.designation.includes('Vice') ? '👑 Pres' : '🛡️ VP'}
+                                    </span>
+                                  )}
+                                </div>
+                                {(flatItem.apartmentName || flatItem.towerName) && (
+                                  <span style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                                    {[flatItem.apartmentName, flatItem.towerName].filter(Boolean).join(' • ')}
                                   </span>
                                 )}
                               </div>
@@ -1201,7 +1384,7 @@ export const ResidentDirectory = () => {
                                   border: '1px solid rgba(245, 158, 11, 0.3)'
                                 }}>
                                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#F59E0B' }} />
-                                  Unoccupied / Vacant
+                                  Unoccupied
                                 </span>
                               )}
                             </td>
@@ -1223,7 +1406,7 @@ export const ResidentDirectory = () => {
                                     fontSize: '0.6875rem',
                                     flexShrink: 0
                                   }}>
-                                    {res.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
+                                    {(res.name || 'R').split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase()}
                                   </div>
                                   <div>
                                     <div style={{ fontWeight: 700, fontSize: '0.8125rem', color: 'var(--text-primary)' }}>
@@ -1488,8 +1671,8 @@ export const ResidentDirectory = () => {
 
               <select 
                 className="form-control"
-                value={selectedApartment}
-                onChange={e => setSelectedApartment(e.target.value)}
+                value={selectedComplex}
+                onChange={e => setSelectedComplex(e.target.value)}
                 style={{ width: 'auto' }}
               >
                 <option value="All">All Apartments</option>

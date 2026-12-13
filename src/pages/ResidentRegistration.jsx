@@ -4,7 +4,6 @@ import { ApartmentBadge } from '../components/CommonUI';
 import { 
   UserPlus, 
   CheckCircle2, 
-  Upload, 
   FileText, 
   Building2, 
   ShieldCheck, 
@@ -55,7 +54,7 @@ export const ResidentRegistration = () => {
   });
 
   const [selectedFloor, setSelectedFloor] = useState('All');
-  const [isCustomFlat, setIsCustomFlat] = useState(true);
+  const [isCustomFlat, setIsCustomFlat] = useState(false);
   const [errors, setErrors] = useState({});
   const [submittedId, setSubmittedId] = useState(null);
 
@@ -106,8 +105,7 @@ export const ResidentRegistration = () => {
       flatNumber: ''
     }));
     setSelectedFloor('All');
-    const matched = apartmentOptions.find((o) => o.value === newApt);
-    setIsCustomFlat(!matched?.flats || matched.flats.length === 0);
+    setIsCustomFlat(false);
   };
 
   const handleFlatSelect = (e) => {
@@ -216,7 +214,7 @@ export const ResidentRegistration = () => {
                 agreed: false
               });
               setSelectedFloor('All');
-              setIsCustomFlat(availableFlats.length === 0);
+              setIsCustomFlat(false);
             }}
           >
             Submit Another Request
@@ -232,7 +230,7 @@ export const ResidentRegistration = () => {
   return (
     <div style={{ maxWidth: '1150px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div>
-        <h1 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Resident Access Registration</h1>
+        <h1 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Resident Registration</h1>
       </div>
 
       <div 
@@ -489,79 +487,16 @@ export const ResidentRegistration = () => {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-            <div className="form-group">
-              <label className="form-label required">Mobile Phone (+91)</label>
-              <input 
-                type="tel" 
-                placeholder="10-digit mobile number" 
-                className="form-control"
-                value={formData.phone}
-                onChange={e => setFormData({ ...formData, phone: e.target.value })}
-              />
-              {errors.phone && <div className="form-error">{errors.phone}</div>}
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Supporting Document Type</label>
-              <select 
-                className="form-control"
-                value={formData.docType}
-                onChange={e => setFormData({ ...formData, docType: e.target.value })}
-              >
-                {formData.residentType === 'Flat Owner' ? (
-                  <>
-                    <option value="Sale Deed / Title Deed">Registered Sale Deed</option>
-                    <option value="Possession Letter">Builder Possession Letter</option>
-                    <option value="Electricity / Water Bill">Latest BESCOM / BWSSB Bill</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="Rental Agreement (11 Months)">Registered Rental Agreement</option>
-                    <option value="Police Verification Certificate">Police Verification Acknowledgment</option>
-                    <option value="Landlord NOC Certificate">Landlord NOC Letter</option>
-                  </>
-                )}
-              </select>
-            </div>
-          </div>
-
-          {/* Step 4: Supporting Document Upload UI */}
           <div className="form-group">
-            <label className="form-label">Upload Supporting Proof (PDF, PNG, JPG)</label>
-            <div style={{
-              border: '2px dashed var(--border-color)',
-              borderRadius: 'var(--radius-lg)',
-              padding: '24px',
-              textAlign: 'center',
-              backgroundColor: 'var(--bg-hover)',
-              cursor: 'pointer'
-            }}>
-              <Upload size={32} style={{ color: 'var(--electric-blue)', margin: '0 auto 8px' }} />
-              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>
-                {formData.docFile ? formData.docFile.name : 'Click to select document or drag & drop'}
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Max file size: 10MB (Sale deed, agreement, or government ID)
-              </div>
-              <input 
-                type="file" 
-                style={{ display: 'none' }} 
-                id="doc-upload"
-                onChange={e => {
-                  if (e.target.files?.[0]) {
-                    setFormData({ ...formData, docFile: e.target.files[0] });
-                  }
-                }}
-              />
-              <label 
-                htmlFor="doc-upload" 
-                className="btn btn-secondary btn-sm"
-                style={{ marginTop: '12px', display: 'inline-block', cursor: 'pointer' }}
-              >
-                Browse File
-              </label>
-            </div>
+            <label className="form-label required">Mobile Phone (+91)</label>
+            <input 
+              type="tel" 
+              placeholder="10-digit mobile number" 
+              className="form-control"
+              value={formData.phone}
+              onChange={e => setFormData({ ...formData, phone: e.target.value })}
+            />
+            {errors.phone && <div className="form-error">{errors.phone}</div>}
           </div>
 
           <div className="form-group">
@@ -576,27 +511,22 @@ export const ResidentRegistration = () => {
           </div>
 
           {/* Terms Agreement */}
-          <div style={{ marginBottom: '24px' }}>
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', fontSize: '0.8125rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-              <input 
-                type="checkbox" 
-                checked={formData.agreed} 
-                onChange={e => setFormData({ ...formData, agreed: e.target.checked })}
-                style={{ marginTop: '3px' }}
-              />
-              <span>
-                I hereby declare that all submitted information is authentic. I agree to abide by the BEE PROPERTY RWA Rules & Regulations, code of conduct, and common area usage guidelines.
-              </span>
-            </label>
-            {errors.agreed && <div className="form-error">{errors.agreed}</div>}
-          </div>
-
-          <div style={{ display: 'flex', gap: '12px' }}>
-            <button type="submit" className="btn btn-primary" style={{ flex: 1, padding: '12px' }}>
-              <UserPlus size={18} /> Submit Registration for President Approval
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('dashboard')}>
+         
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginTop: '6px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setActiveTab('dashboard')}
+              style={{ padding: '9px 20px', fontWeight: 600 }}
+            >
               Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ padding: '9px 24px', fontWeight: 600 }}
+            >
+              <UserPlus size={16} /> Submit
             </button>
           </div>
         </form>

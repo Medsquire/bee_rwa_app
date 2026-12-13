@@ -552,10 +552,6 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
-  // Audit Details Modal State
-  const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
-  const [auditNoteInput, setAuditNoteInput] = useState('');
-
   // Complaint Tracking Modal State
   const [isTrackingModalOpen, setIsTrackingModalOpen] = useState(false);
 
@@ -776,7 +772,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
-          {/* Action Buttons Below Title Bar: Pending Approval, Approved, Audit, and Complaint Tracking */}
+          {/* Action Buttons Below Title Bar: Pending Approval, Approved, and Complaint Tracking */}
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -829,37 +825,27 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   <span>Pending Approval</span>
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#D97706' }} />
                 </div>
-              ) : (() => {
-                const rawSt = String(complaint.status || 'Approved').trim();
-                const normSt = rawSt.toLowerCase().replace(/_/g, ' ');
-                const label = normSt === 'resolved' || normSt === 'completed' ? 'Completed' : normSt === 'closed' ? 'Closed' : rawSt;
-                const badgeCfg = label === 'Closed'
-                  ? { bg: '#F1F5F9', color: '#334155', border: '#64748B', iconColor: '#475569' }
-                  : label === 'Completed'
-                    ? { bg: '#ECFDF5', color: '#065F46', border: '#10B981', iconColor: '#059669' }
-                    : { bg: '#EFF6FF', color: '#1D4ED8', border: '#3B82F6', iconColor: '#2563EB' };
-                return (
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '6px 14px',
-                      borderRadius: '6px',
-                      fontSize: '0.8125rem',
-                      fontWeight: 700,
-                      backgroundColor: badgeCfg.bg,
-                      color: badgeCfg.color,
-                      border: `1.5px solid ${badgeCfg.border}`
-                    }}
-                    title={`Status: ${label}`}
-                  >
-                    <CheckCircle2 size={14} style={{ color: badgeCfg.iconColor }} />
-                    <span>{label}</span>
-                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: badgeCfg.iconColor }} />
-                  </div>
-                );
-              })()}
+              ) : (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    fontSize: '0.8125rem',
+                    fontWeight: 700,
+                    backgroundColor: '#ECFDF5',
+                    color: '#065F46',
+                    border: '1.5px solid #10B981'
+                  }}
+                  title="Status: Approved & Dispatched"
+                >
+                  <CheckCircle2 size={14} style={{ color: '#059669' }} />
+                  <span>Approved</span>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669' }} />
+                </div>
+              )}
 
               {/* Audit Button */}
               {!isRejected && (
@@ -1291,48 +1277,8 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* Field 3: Exact Location / Asset */}
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                  Field 3: Exact Location / Asset
-                </label>
-                {relevantAssets.length > 0 && relevantAssets[0] !== 'Other' ? (
-                  <select
-                    className="form-control"
-                    value={asset}
-                    disabled={isApproved}
-                    onChange={e => setAsset(e.target.value)}
-                    style={{
-                      height: '36px',
-                      fontSize: '0.8125rem',
-                      borderRadius: '6px',
-                      backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                      cursor: isApproved ? 'not-allowed' : undefined
-                    }}
-                  >
-                    {relevantAssets.map(a => (
-                      <option key={a} value={a}>{a}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="e.g. Passenger Lift #1, Pump Motor #1..."
-                    value={customAsset}
-                    disabled={isApproved}
-                    readOnly={isApproved}
-                    onChange={e => setCustomAsset(e.target.value)}
-                    style={{
-                      height: '36px',
-                      fontSize: '0.8125rem',
-                      borderRadius: '6px',
-                      backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                      cursor: isApproved ? 'not-allowed' : undefined
-                    }}
-                  />
-                )}
-              </div>
+      
+             
             </div>
 
             {/* Custom Place Input if 'Other' selected */}
@@ -1386,7 +1332,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
             {/* Field 4: Additional Location Details */}
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                Field 4: Additional Location Details (Optional)
+              Field 4: Additional Location Details 
               </label>
               <textarea
                 className="form-control"
@@ -1408,129 +1354,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
          
           </div>
 
-          {/* 4. CATEGORY (Category & Dependent Issue Type) */}
-          <div style={{
-            backgroundColor: 'var(--card-bg, #FFFFFF)',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border-color)',
-            padding: '14px 16px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-            boxShadow: 'var(--shadow-sm)'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Tag size={15} style={{ color: 'var(--electric-blue)' }} />
-                <h5 style={{ fontSize: '0.8125rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                  4. Issue Category & Classification
-                </h5>
-              </div>
-              {isApproved && (
-                <span style={{ fontSize: '0.72rem', color: '#64748B', display: 'flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
-                  <Lock size={11} /> Locked
-                </span>
-              )}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              {/* Category Dropdown */}
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                  Issue Category <span className="required">*</span>
-                </label>
-                <select
-                  className="form-control"
-                  value={category}
-                  disabled={isApproved}
-                  onChange={e => handleCategoryChange(e.target.value)}
-                  style={{
-                    height: '36px',
-                    fontSize: '0.8125rem',
-                    borderRadius: '6px',
-                    backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                    cursor: isApproved ? 'not-allowed' : undefined
-                  }}
-                >
-                  {ISSUE_CATEGORIES.map(cat => (
-                    <option key={cat} value={cat}>{cat}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Dependent Issue Type Dropdown */}
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                  Issue Type <span className="required">*</span>
-                </label>
-                <select
-                  className="form-control"
-                  value={issueType}
-                  disabled={isApproved}
-                  onChange={e => setIssueType(e.target.value)}
-                  style={{
-                    height: '36px',
-                    fontSize: '0.8125rem',
-                    borderRadius: '6px',
-                    backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                    cursor: isApproved ? 'not-allowed' : undefined
-                  }}
-                >
-                  {availableIssueTypes.map(type => (
-                    <option key={type} value={type}>{type}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Custom Category Input if Other selected */}
-            {category === 'Other' && (
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
-                  Custom Category Name <span className="required">*</span>
-                </label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="Enter custom category name..."
-                  value={customCategory}
-                  disabled={isApproved}
-                  readOnly={isApproved}
-                  onChange={e => setCustomCategory(e.target.value)}
-                  style={{
-                    height: '36px',
-                    fontSize: '0.8125rem',
-                    backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                    cursor: isApproved ? 'not-allowed' : undefined
-                  }}
-                />
-              </div>
-            )}
-
-            {/* Custom Issue Type Input if Other selected */}
-            {issueType === 'Other' && (
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
-                  Custom Issue Type Details <span className="required">*</span>
-                </label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="Specify the exact issue type..."
-                  value={customIssueType}
-                  disabled={isApproved}
-                  readOnly={isApproved}
-                  onChange={e => setCustomIssueType(e.target.value)}
-                  style={{
-                    height: '36px',
-                    fontSize: '0.8125rem',
-                    backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                    cursor: isApproved ? 'not-allowed' : undefined
-                  }}
-                />
-              </div>
-            )}
-          </div>
+         
 
           {/* Action Buttons */}
           {isManagement && !isApproved && !isRejected && (
@@ -1767,122 +1591,6 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
       )}
 
       {/* =========================================================================
-          REQ 4: AUDIT DETAILS MODAL (Separate popup keeps main page clean & compact)
-          ========================================================================= */}
-      {isAuditModalOpen && (
-        <Modal
-          isOpen={isAuditModalOpen}
-          onClose={() => setIsAuditModalOpen(false)}
-          title="Resolution Timeline & Audit Trail"
-          subtitle={`Ticket #${complaint.id} • ${complaint.history?.length || 0} Audit Log Events`}
-          maxWidth="560px"
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            
-            {/* Quick Summary Pill */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              backgroundColor: 'var(--bg-hover)',
-              border: '1px solid var(--border-color)',
-              padding: '10px 14px',
-              borderRadius: '8px',
-              fontSize: '0.8rem'
-            }}>
-              <div>
-                <span style={{ color: 'var(--text-muted)' }}>Ticket Status:</span>{' '}
-                <StatusPill status={selectedStatus || complaint.status} />
-              </div>
-              <div>
-                <span style={{ color: 'var(--text-muted)' }}>Registered:</span>{' '}
-                <strong style={{ color: 'var(--text-primary)' }}>{formatDateTime12h(complaint.createdAt)}</strong>
-              </div>
-            </div>
-
-            {/* Audit History Timeline */}
-            <div style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px',
-              borderLeft: '2px solid var(--electric-blue)',
-              paddingLeft: '16px',
-              marginLeft: '8px',
-              maxHeight: '340px',
-              overflowY: 'auto'
-            }}>
-              {complaint.history?.map((h, idx) => (
-                <div key={idx} style={{ position: 'relative' }}>
-                  <div style={{
-                    position: 'absolute',
-                    left: '-23px',
-                    top: '4px',
-                    width: '12px',
-                    height: '12px',
-                    borderRadius: '50%',
-                    backgroundColor: 'var(--electric-blue)',
-                    boxShadow: '0 0 0 3px #FFFFFF'
-                  }} />
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 600 }}>{formatDateTime12h(h.timestamp)}</span>
-                    <span className="badge badge-neutral" style={{ fontSize: '0.65rem' }}>{h.author}</span>
-                  </div>
-                  <p style={{ fontSize: '0.82rem', color: '#1E293B', margin: '3px 0 0', lineHeight: 1.45 }}>
-                    {h.text}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            {/* Add Audit Note Input (for RWA Users) */}
-            {isManagement && (
-              <div style={{
-                borderTop: '1px solid #E2E8F0',
-                paddingTop: '12px',
-                display: 'flex',
-                gap: '8px'
-              }}>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="Add timestamped audit note..."
-                  value={auditNoteInput}
-                  onChange={e => setAuditNoteInput(e.target.value)}
-                  style={{ fontSize: '0.8125rem', height: '36px' }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => {
-                    if (auditNoteInput.trim()) {
-                      const noteText = auditNoteInput.trim();
-                      if (updateComplaintStatus) {
-                        updateComplaintStatus(complaint.id, selectedStatus || complaint.status, noteText);
-                      }
-                      setAuditNoteInput('');
-                    }
-                  }}
-                  style={{ flexShrink: 0 }}
-                >
-                  <Send size={13} />
-                  <span>Log</span>
-                </button>
-              </div>
-            )}
-
-            <button 
-              type="button"
-              className="btn btn-secondary" 
-              onClick={() => setIsAuditModalOpen(false)}
-              style={{ alignSelf: 'flex-end', fontSize: '0.8125rem' }}
-            >
-              Close Audit Trail
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {/* =========================================================================
           REQ 3: COMPLAINT TRACKING MODAL POPUP
           ========================================================================= */}
       {isTrackingModalOpen && (
@@ -2004,56 +1712,14 @@ export const ComplaintTrackingModal = ({ complaint, isOpen, onClose, category })
       isOpen={isOpen}
       onClose={onClose}
       title={
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '8px', minHeight: '38px', fontWeight: 700, fontSize: '1.125rem' }}>
           <Crosshair size={20} style={{ color: 'var(--electric-blue)' }} />
           <span>Complaint Tracking</span>
         </div>
       }
-      subtitle={`Ticket #${complaint.id} • ${currentCat} • Registered: ${formatDateTime12h(complaint.createdAt)}`}
       maxWidth="620px"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-        
-        {/* SLA & Live Status Banner */}
-        <div style={{
-          backgroundColor: 'var(--bg-hover)',
-          borderRadius: '8px',
-          border: '1px solid var(--border-color)',
-          padding: '12px 16px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px'
-        }}>
-          <div>
-            <div style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 600, textTransform: 'uppercase' }}>
-              Current Status
-            </div>
-            <div style={{ marginTop: '2px' }}>
-              <StatusPill status={complaint.status} />
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 600, textTransform: 'uppercase' }}>
-              Guaranteed SLA
-            </div>
-            <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
-              ⚡ 4-Hour Response SLA (On Schedule)
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 600, textTransform: 'uppercase' }}>
-              Location
-            </div>
-            <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#334155', marginTop: '2px', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {complaint.placeName || complaint.location}
-            </div>
-          </div>
-        </div>
-
         {/* Tracking Milestones Stepper */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '6px 0 6px 12px' }}>
           {steps.map((st, index) => {

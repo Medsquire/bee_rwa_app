@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { Modal } from '../components/CommonUI';
 import rwaApi, { resolveMediaUrl } from '../services/rwaApi';
+import { formatDateTime12h } from '../utils/dateFormat';
 import {
   Phone,
   Mail,
@@ -12,6 +13,9 @@ import {
   Check,
   User,
   Camera,
+  Calendar,
+  AlertCircle,
+  Lock,
   X
 } from 'lucide-react';
 
@@ -58,14 +62,14 @@ const MemberAvatar = ({ src, name, initials, fallbackColor }) => {
 /**
  * Shared gallery image selector for adding and editing RWA council member profiles.
  */
-const ProfileImagePicker = ({ value, onChange, onUploadingChange }) => {
+const ProfileImagePicker = ({ value, onChange, onUploadingChange, disabled = false }) => {
   const inputRef = useRef(null);
   const [isUploading, setIsUploading] = useState(false);
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (disabled || !file) return;
     if (!(file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name))) {
       return;
     }
@@ -99,6 +103,7 @@ const ProfileImagePicker = ({ value, onChange, onUploadingChange }) => {
         ref={inputRef}
         type="file"
         accept="image/*"
+        disabled={isUploading || disabled}
         onChange={handleFileChange}
         style={{ display: 'none' }}
       />
@@ -113,7 +118,8 @@ const ProfileImagePicker = ({ value, onChange, onUploadingChange }) => {
             padding: '10px 12px',
             border: '1px solid var(--border-color)',
             borderRadius: 'var(--radius-md)',
-            backgroundColor: 'var(--bg-hover)'
+            backgroundColor: 'var(--bg-hover)',
+            opacity: disabled ? 0.75 : 1
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
@@ -143,16 +149,17 @@ const ProfileImagePicker = ({ value, onChange, onUploadingChange }) => {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              disabled={isUploading}
+              disabled={isUploading || disabled}
               onClick={() => inputRef.current?.click()}
+              style={disabled ? { cursor: 'not-allowed', opacity: 0.65 } : undefined}
             >
               Change
             </button>
             <button
               type="button"
-              title="Remove image"
-              disabled={isUploading}
-              onClick={() => onChange('')}
+              title={disabled ? 'Locked while member is Inactive' : 'Remove image'}
+              disabled={isUploading || disabled}
+              onClick={() => !disabled && onChange('')}
               style={{
                 width: '28px',
                 height: '28px',
@@ -163,7 +170,8 @@ const ProfileImagePicker = ({ value, onChange, onUploadingChange }) => {
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                cursor: 'pointer'
+                cursor: disabled ? 'not-allowed' : 'pointer',
+                opacity: disabled ? 0.65 : 1
               }}
             >
               <X size={14} />
@@ -173,6 +181,7 @@ const ProfileImagePicker = ({ value, onChange, onUploadingChange }) => {
       ) : (
         <button
           type="button"
+          disabled={isUploading || disabled}
           onClick={() => inputRef.current?.click()}
           style={{
             width: '100%',
@@ -185,7 +194,8 @@ const ProfileImagePicker = ({ value, onChange, onUploadingChange }) => {
             borderRadius: 'var(--radius-md)',
             backgroundColor: 'var(--bg-hover)',
             color: 'var(--text-secondary)',
-            cursor: 'pointer',
+            cursor: disabled ? 'not-allowed' : 'pointer',
+            opacity: disabled ? 0.65 : 1,
             fontSize: '0.8125rem',
             fontWeight: 600,
             transition: 'all 0.15s ease'
@@ -294,6 +304,8 @@ export const UsersDirectory = () => {
     councilUsers = [],
     apartments = [],
     selectedApartment,
+    currentUser,
+    currentRoleKey,
     addCouncilUser,
     updateCouncilUser,
     showToast
@@ -301,12 +313,31 @@ export const UsersDirectory = () => {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedAptTab, setSelectedAptTab] = useState('Golden Apartment');
+  const [statusTab, setStatusTab] = useState('Active'); // Default: 'Active' (current RWA members)
   const [copiedId, setCopiedId] = useState(null);
+
+  const isCurrentUserPresident = useMemo(() => {
+    const raw = String(currentUser?.role || currentRoleKey || '').trim().toLowerCase();
+    return raw === 'rwa_president' || raw === 'president' || (raw.includes('president') && !raw.includes('vice'));
+  }, [currentUser, currentRoleKey]);
+
+  const canToggleMemberStatus = (member) => {
+    if (!isCurrentUserPresident || !member) return false;
+    const memberEmail = String(member.email || '').trim().toLowerCase();
+    const selfEmail = String(currentUser?.email || '').trim().toLowerCase();
+    if (selfEmail && memberEmail === selfEmail) return false;
+    const memberRole = String(member.role || '').trim().toLowerCase();
+    if (memberRole.includes('president') && !memberRole.includes('vice')) return false;
+    return true;
+  };
 
   // Modal States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [isImageUploading, setIsImageUploading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [addError, setAddError] = useState('');
+  const [editError, setEditError] = useState('');
 
   // New User Form State
   const [newUser, setNewUser] = useState({
@@ -325,8 +356,8 @@ export const UsersDirectory = () => {
     return names.length > 0 ? names : ['Golden Apartment', 'Silver Apartment', 'Platinum Apartment'];
   }, [apartments]);
 
-  // Filtered users based on apartment tab & search, sorted in hierarchy order from President onwards
-  const filteredUsers = useMemo(() => {
+  // Base filtered users by apartment & search
+  const baseFilteredUsers = useMemo(() => {
     return [...councilUsers]
       .filter((u) => {
         const matchesApt = selectedAptTab === 'All' || !u.tower || u.tower === selectedAptTab;
@@ -341,6 +372,24 @@ export const UsersDirectory = () => {
       })
       .sort((a, b) => getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role));
   }, [councilUsers, selectedAptTab, searchTerm]);
+
+  const activeCount = useMemo(
+    () => baseFilteredUsers.filter((u) => String(u.status || 'Active').toLowerCase() !== 'inactive').length,
+    [baseFilteredUsers]
+  );
+
+  const inactiveCount = useMemo(
+    () => baseFilteredUsers.filter((u) => String(u.status || 'Active').toLowerCase() === 'inactive').length,
+    [baseFilteredUsers]
+  );
+
+  // Filtered users by Active (current RWA) or Inactive (ex-RWA) status
+  const filteredUsers = useMemo(() => {
+    return baseFilteredUsers.filter((u) => {
+      const isInactive = String(u.status || 'Active').toLowerCase() === 'inactive';
+      return statusTab === 'Inactive' ? isInactive : !isInactive;
+    });
+  }, [baseFilteredUsers, statusTab]);
 
   // Extract tiers: President (1), Vice President (2), General Secretary (3), Joint Secretary (4), Treasurer (5)
   const president = useMemo(
@@ -390,37 +439,54 @@ export const UsersDirectory = () => {
 
   const handleAddSubmit = async (e) => {
     e.preventDefault();
+    if (isSaving || isImageUploading) return;
     if (!newUser.name.trim() || !newUser.phone.trim() || !newUser.email.trim()) {
-      alert('Please fill out Name, Phone Number, and Email.');
+      setAddError('Please fill out Name, Phone Number, and Email.');
       return;
     }
 
     const finalImage = newUser.image.trim();
+    setAddError('');
+    setIsSaving(true);
 
-    await addCouncilUser({
-      ...newUser,
-      tower: selectedAptTab !== 'All' ? selectedAptTab : (newUser.tower || apartmentTabs[0] || 'Golden Apartment'),
-      image: finalImage
-    });
+    try {
+      await addCouncilUser({
+        ...newUser,
+        tower: selectedAptTab !== 'All' ? selectedAptTab : (newUser.tower || apartmentTabs[0] || 'Golden Apartment'),
+        image: finalImage
+      });
 
-    setIsAddModalOpen(false);
-    setNewUser({
-      name: '',
-      role: 'Executive Committee Member',
-      phone: '',
-      email: '',
-      image: '',
-      tower: selectedAptTab !== 'All' ? selectedAptTab : (apartmentTabs[0] || 'Golden Apartment'),
-      flat: 'T1-101',
-      term: '2026 - 2028'
-    });
+      setIsAddModalOpen(false);
+      setNewUser({
+        name: '',
+        role: 'Executive Committee Member',
+        phone: '',
+        email: '',
+        image: '',
+        tower: selectedAptTab !== 'All' ? selectedAptTab : (apartmentTabs[0] || 'Golden Apartment'),
+        flat: 'T1-101',
+        term: '2026 - 2028'
+      });
+    } catch (err) {
+      setAddError(err?.message || 'Failed to add committee member.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleEditSubmit = async (e) => {
     e.preventDefault();
-    if (!editingUser) return;
-    await updateCouncilUser(editingUser.id, editingUser);
-    setEditingUser(null);
+    if (!editingUser || isSaving || isImageUploading) return;
+    setEditError('');
+    setIsSaving(true);
+    try {
+      await updateCouncilUser(editingUser.id, editingUser);
+      setEditingUser(null);
+    } catch (err) {
+      setEditError(err?.message || 'Failed to update committee member.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const getInitials = (name = '') => {
@@ -498,6 +564,33 @@ export const UsersDirectory = () => {
           </div>
         </div>
 
+        {/* Ex-RWA Tenure Period for Inactive Members */}
+        {String(user.status || 'Active').toLowerCase() === 'inactive' && (
+          <div
+            style={{
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              color: '#B91C1C',
+              backgroundColor: 'rgba(239, 68, 68, 0.08)',
+              border: '1px solid rgba(239, 68, 68, 0.25)',
+              borderRadius: '6px',
+              padding: '4px 10px',
+              margin: '0 14px 8px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '5px'
+            }}
+          >
+            <Calendar size={12} />
+            <span>
+              {user.membershipStartDate ? formatDateTime12h(user.membershipStartDate) : 'N/A'}
+              {' – '}
+              {user.membershipEndDate ? formatDateTime12h(user.membershipEndDate) : 'Ended'}
+            </span>
+          </div>
+        )}
+
         {/* Bottom Role Pill Button */}
         <div className="exact-tree-pill-container">
           <div
@@ -520,7 +613,10 @@ export const UsersDirectory = () => {
           }}
         >
           <button
-            onClick={() => setEditingUser(user)}
+            onClick={() => {
+              setEditError('');
+              setEditingUser(user);
+            }}
             title="Edit member"
             style={{
               width: '24px',
@@ -601,9 +697,66 @@ export const UsersDirectory = () => {
           </button>
         </div>
 
+        {/* Active (Current RWA) / Inactive (Ex-RWA) Toggle Button */}
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            backgroundColor: 'var(--bg-hover)',
+            border: '1px solid var(--border-color)',
+            borderRadius: '10px',
+            padding: '3px',
+            gap: '4px'
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setStatusTab('Active')}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '7px',
+              border: 'none',
+              backgroundColor: statusTab === 'Active' ? '#16A34A' : 'transparent',
+              color: statusTab === 'Active' ? '#FFFFFF' : 'var(--text-secondary)',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: statusTab === 'Active' ? '#FFFFFF' : '#22C55E' }} />
+            <span>Active ({activeCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusTab('Inactive')}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '7px',
+              border: 'none',
+              backgroundColor: statusTab === 'Inactive' ? '#DC2626' : 'transparent',
+              color: statusTab === 'Inactive' ? '#FFFFFF' : 'var(--text-secondary)',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: statusTab === 'Inactive' ? '#FFFFFF' : '#EF4444' }} />
+            <span>Inactive ({inactiveCount})</span>
+          </button>
+        </div>
+
         <button
           className="btn btn-primary btn-sm"
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={() => {
+            setAddError('');
+            setIsAddModalOpen(true);
+          }}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -623,16 +776,34 @@ export const UsersDirectory = () => {
           <div className="empty-state-icon">
             <User size={28} />
           </div>
-          <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '6px' }}>No users match your search</h3>
+          <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '6px' }}>
+            {statusTab === 'Inactive' ? 'No ex-RWA members found' : 'No users match your search'}
+          </h3>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: '16px' }}>
-            Try searching by another name, role, phone number, or email.
+            {statusTab === 'Inactive'
+              ? 'Former RWA committee members marked as Inactive will appear here with their tenure period.'
+              : 'Try searching by another name, role, phone number, or email.'}
           </p>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={() => setSearchTerm('')}
-          >
-            Reset Search
-          </button>
+          {searchTerm && (
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => setSearchTerm('')}
+            >
+              Reset Search
+            </button>
+          )}
+        </div>
+      ) : statusTab === 'Inactive' ? (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            gap: '24px',
+            flexWrap: 'wrap',
+            paddingTop: '8px'
+          }}
+        >
+          {filteredUsers.map((u) => renderExactCard(u))}
         </div>
       ) : (
         /* EXACT REFERENCE TREE STRUCTURE */
@@ -739,7 +910,10 @@ export const UsersDirectory = () => {
       {/* Add Member Modal */}
       <Modal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
+        onClose={() => {
+          setAddError('');
+          setIsAddModalOpen(false);
+        }}
         title="Add Council Member"
       >
         <form onSubmit={handleAddSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -760,7 +934,10 @@ export const UsersDirectory = () => {
             <select
               className="form-control"
               value={newUser.role}
-              onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
+              onChange={(e) => {
+                setAddError('');
+                setNewUser({ ...newUser, role: e.target.value });
+              }}
             >
               {RWA_ROLES.map((r) => (
                 <option key={r} value={r}>{r}</option>
@@ -799,30 +976,63 @@ export const UsersDirectory = () => {
             onUploadingChange={setIsImageUploading}
           />
 
+          {addError && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '10px 12px',
+                borderRadius: '8px',
+                backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                border: '1px solid rgba(239, 68, 68, 0.35)',
+                color: '#B91C1C',
+                fontSize: '0.8125rem',
+                fontWeight: 600
+              }}
+            >
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+              <span>{addError}</span>
+            </div>
+          )}
+
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={() => setIsAddModalOpen(false)}
+              onClick={() => {
+                setAddError('');
+                setIsAddModalOpen(false);
+              }}
             >
               Cancel
             </button>
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={isImageUploading}
+              disabled={isImageUploading || isSaving}
             >
-              {isImageUploading ? 'Uploading...' : 'Save Member'}
+              {isImageUploading ? 'Uploading...' : isSaving ? 'Saving...' : 'Save Member'}
             </button>
           </div>
         </form>
       </Modal>
 
       {/* Edit User Modal */}
-      {editingUser && (
+      {editingUser && (() => {
+        const isEditingInactive = String(editingUser.status || 'Active').toLowerCase() === 'inactive';
+        const lockedFieldStyle = isEditingInactive
+          ? { backgroundColor: 'var(--bg-hover)', color: 'var(--text-secondary)', cursor: 'not-allowed', opacity: 0.85 }
+          : undefined;
+
+        return (
         <Modal
           isOpen={Boolean(editingUser)}
-          onClose={() => setEditingUser(null)}
+          onClose={() => {
+            setEditError('');
+            setEditingUser(null);
+          }}
           title={`Edit Details: ${editingUser.name}`}
         >
           <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -832,7 +1042,13 @@ export const UsersDirectory = () => {
                 type="text"
                 className="form-control"
                 value={editingUser.name}
-                onChange={(e) => setEditingUser({ ...editingUser, name: e.target.value })}
+                disabled={isEditingInactive}
+                readOnly={isEditingInactive}
+                style={lockedFieldStyle}
+                onChange={(e) => {
+                  if (isEditingInactive) return;
+                  setEditingUser({ ...editingUser, name: e.target.value });
+                }}
                 required
               />
             </div>
@@ -842,7 +1058,13 @@ export const UsersDirectory = () => {
               <select
                 className="form-control"
                 value={editingUser.role}
-                onChange={(e) => setEditingUser({ ...editingUser, role: e.target.value })}
+                disabled={isEditingInactive}
+                style={lockedFieldStyle}
+                onChange={(e) => {
+                  if (isEditingInactive) return;
+                  setEditError('');
+                  setEditingUser({ ...editingUser, role: e.target.value });
+                }}
               >
                 {RWA_ROLES.map((r) => (
                   <option key={r} value={r}>{r}</option>
@@ -857,7 +1079,13 @@ export const UsersDirectory = () => {
                   type="text"
                   className="form-control"
                   value={editingUser.phone}
-                  onChange={(e) => setEditingUser({ ...editingUser, phone: e.target.value })}
+                  disabled={isEditingInactive}
+                  readOnly={isEditingInactive}
+                  style={lockedFieldStyle}
+                  onChange={(e) => {
+                    if (isEditingInactive) return;
+                    setEditingUser({ ...editingUser, phone: e.target.value });
+                  }}
                   required
                 />
               </div>
@@ -867,7 +1095,13 @@ export const UsersDirectory = () => {
                   type="email"
                   className="form-control"
                   value={editingUser.email}
-                  onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                  disabled={isEditingInactive}
+                  readOnly={isEditingInactive}
+                  style={lockedFieldStyle}
+                  onChange={(e) => {
+                    if (isEditingInactive) return;
+                    setEditingUser({ ...editingUser, email: e.target.value });
+                  }}
                   required
                 />
               </div>
@@ -875,29 +1109,176 @@ export const UsersDirectory = () => {
 
             <ProfileImagePicker
               value={editingUser.image || ''}
-              onChange={(imgUrl) => setEditingUser((prev) => (prev ? { ...prev, image: imgUrl } : prev))}
+              disabled={isEditingInactive}
+              onChange={(imgUrl) => {
+                if (isEditingInactive) return;
+                setEditingUser((prev) => (prev ? { ...prev, image: imgUrl } : prev));
+              }}
               onUploadingChange={setIsImageUploading}
             />
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setEditingUser(null)}
+            {canToggleMemberStatus(editingUser) && String(editingUser.status || 'Active').toLowerCase() === 'inactive' && (
+              <div
+                style={{
+                  backgroundColor: 'rgba(239, 68, 68, 0.06)',
+                  border: '1px solid rgba(239, 68, 68, 0.25)',
+                  borderRadius: '10px',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={isImageUploading}
-              >
-                {isImageUploading ? 'Uploading...' : 'Update'}
-              </button>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#B91C1C', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Lock size={13} />
+                  <span>Ex-RWA Member Role Period (Locked while Inactive)</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label className="form-label required" style={{ fontSize: '0.75rem', fontWeight: 600 }}>From Date</label>
+                    <input
+                      type="date"
+                      className="form-control"
+                      value={editingUser.membershipStartDate || ''}
+                      disabled
+                      readOnly
+                      title="Locked while member is Inactive"
+                      style={{
+                        backgroundColor: 'var(--bg-hover)',
+                        color: 'var(--text-secondary)',
+                        cursor: 'not-allowed',
+                        opacity: 0.85
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label required" style={{ fontSize: '0.75rem', fontWeight: 600 }}>To Date</label>
+                    <input
+                      type="date"
+                      className="form-control"
+                      value={editingUser.membershipEndDate || ''}
+                      disabled
+                      readOnly
+                      title="Locked while member is Inactive"
+                      style={{
+                        backgroundColor: 'var(--bg-hover)',
+                        color: 'var(--text-secondary)',
+                        cursor: 'not-allowed',
+                        opacity: 0.85
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginTop: '12px', flexWrap: 'wrap' }}>
+              {canToggleMemberStatus(editingUser) ? (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    backgroundColor: 'var(--bg-hover)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: '8px',
+                    padding: '3px',
+                    gap: '4px'
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditError('');
+                      setEditingUser((prev) => (prev ? { ...prev, status: 'Active', membershipEndDate: '' } : prev));
+                    }}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      backgroundColor: String(editingUser.status || 'Active').toLowerCase() !== 'inactive' ? '#16A34A' : 'transparent',
+                      color: String(editingUser.status || 'Active').toLowerCase() !== 'inactive' ? '#FFFFFF' : 'var(--text-secondary)',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Active
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const today = new Date().toISOString().slice(0, 10);
+                      setEditError('');
+                      setEditingUser((prev) => (prev ? {
+                        ...prev,
+                        status: 'Inactive',
+                        membershipStartDate: prev.membershipStartDate || today,
+                        membershipEndDate: prev.membershipEndDate || today
+                      } : prev));
+                    }}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      backgroundColor: String(editingUser.status || 'Active').toLowerCase() === 'inactive' ? '#DC2626' : 'transparent',
+                      color: String(editingUser.status || 'Active').toLowerCase() === 'inactive' ? '#FFFFFF' : 'var(--text-secondary)',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Inactive
+                  </button>
+                </div>
+              ) : (
+                <div />
+              )}
+
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setEditError('');
+                    setEditingUser(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={isImageUploading || isSaving}
+                >
+                  {isImageUploading ? 'Uploading...' : isSaving ? 'Updating...' : 'Update'}
+                </button>
+              </div>
             </div>
+
+            {editError && (
+              <div
+                role="alert"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  color: '#B91C1C',
+                  fontSize: '0.8125rem',
+                  fontWeight: 600
+                }}
+              >
+                <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                <span>{editError}</span>
+              </div>
+            )}
           </form>
         </Modal>
-      )}
+        );
+      })()}
     </div>
   );
 };
