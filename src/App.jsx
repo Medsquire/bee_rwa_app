@@ -26,11 +26,24 @@ import { SettingsPage } from './pages/SettingsPage';
 import { UsersDirectory } from './pages/usersDirectory';
 import { AgencyManagement } from './pages/AgencyManagement';
 import { LoginPage } from './pages/LoginPage';
+import { ShimmerCards, ShimmerDashboard, ShimmerTable, useCappedShimmer } from './components/Shimmer';
 
 import { CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
+const TABLE_TABS = new Set([
+  'complaints',
+  'complaint',
+  'residents',
+  'residence',
+  'approvals',
+  'maintenance',
+  'transactions',
+  'my-bookings'
+]);
+
 const AppContent = () => {
-  const { activeTab, theme, toast, isAuthenticated } = useRwa();
+  const { activeTab, theme, toast, isAuthenticated, isInitialLoading } = useRwa();
+  const showShimmer = useCappedShimmer(isAuthenticated && isInitialLoading, 3000);
 
 
   useEffect(() => {
@@ -39,6 +52,15 @@ const AppContent = () => {
 
   // Render active view component
   const renderPage = () => {
+    if (showShimmer) {
+      if (TABLE_TABS.has(activeTab)) {
+        return <ShimmerTable rows={6} columns={6} />;
+      }
+      if (activeTab === 'dashboard' || activeTab === 'finance') {
+        return <ShimmerDashboard variant="cards" kpiCount={4} />;
+      }
+      return <ShimmerCards count={6} />;
+    }
     switch (activeTab) {
       case 'dashboard':
         return <Dashboard />;

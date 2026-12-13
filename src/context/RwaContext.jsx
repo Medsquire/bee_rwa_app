@@ -63,6 +63,8 @@ export const RwaProvider = ({ children }) => {
   const [councilUsers, setCouncilUsers] = useState([]);
   const [selectedApartment, setSelectedApartment] = useState('');
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [isInitialLoading, setIsInitialLoading] = useState(() => Boolean(getAccessToken()));
+  const hasInitialLoadRef = useRef(false);
 
   // ── Toast state ──────────────────────────────────────────────────────────
   const [toast, setToast] = useState(null);
@@ -473,6 +475,8 @@ export const RwaProvider = ({ children }) => {
       showToast(err?.message || 'Failed to load workspace data.', 'error');
     } finally {
       liveDataInFlightRef.current = false;
+      hasInitialLoadRef.current = true;
+      setIsInitialLoading(false);
       setIsLoadingData(false);
     }
   }, [showToast]);
@@ -508,6 +512,9 @@ export const RwaProvider = ({ children }) => {
       if (user) {
         setStoredUser(user);
         setCurrentUser(user);
+      }
+      if (!hasInitialLoadRef.current) {
+        setIsInitialLoading(true);
       }
       setIsAuthenticated(true);
       return { success: true };
@@ -924,6 +931,7 @@ export const RwaProvider = ({ children }) => {
     issueCategories,
     dashboardMetrics,
     isLoadingData,
+    isInitialLoading,
     // Unbacked modules (empty stubs)
     residents, setResidents,
     registrationRequests,
