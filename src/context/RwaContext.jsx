@@ -73,6 +73,15 @@ export const RwaProvider = ({ children }) => {
     setTimeout(() => setToast(null), 4500);
   }, []);
 
+  useEffect(() => {
+    const handleCreated201 = (event) => {
+      const msg = event?.detail?.message || 'Created successfully (201).';
+      showToast(msg, 'success');
+    };
+    window.addEventListener('bee:created-201', handleCreated201);
+    return () => window.removeEventListener('bee:created-201', handleCreated201);
+  }, [showToast]);
+
   // ── Theme persistence ──────────────────────────────────────────────────
   useEffect(() => {
     saveStored('THEME', theme);

@@ -101,6 +101,35 @@ async function attemptRefresh() {
 
 const inFlightGets = new Map();
 
+function deriveCreatedMessage(url, payload) {
+  const rawMsg =
+    payload?.message ||
+    payload?.data?.message ||
+    payload?.data?.title ||
+    '';
+  if (rawMsg && typeof rawMsg === 'string' && rawMsg.trim() && rawMsg.trim().toLowerCase() !== 'success') {
+    return rawMsg.trim();
+  }
+  const cleanPath = String(url || '').split('?')[0].toLowerCase();
+  if (cleanPath.includes('/service-requests') || cleanPath.includes('/maintenance')) return 'Service request created successfully.';
+  if (cleanPath.includes('/bookings')) return 'Facility booking created successfully.';
+  if (cleanPath.includes('/announcements')) return 'Announcement created successfully.';
+  if (cleanPath.includes('/residents')) return 'Resident registration created successfully.';
+  if (cleanPath.includes('/properties') || cleanPath.includes('/blocks') || cleanPath.includes('/floors') || cleanPath.includes('/flats')) return 'Property record created successfully.';
+  return 'Created successfully (201).';
+}
+
+function notifyCreated201(res, payload, url) {
+  if (typeof window === 'undefined') return;
+  if (res?.status !== 201 && Number(payload?.statusCode) !== 201) return;
+  const message = deriveCreatedMessage(url, payload);
+  window.dispatchEvent(
+    new CustomEvent('bee:created-201', {
+      detail: { message, status: res?.status || 201, url }
+    })
+  );
+}
+
 async function restFetch(path, options = {}, _retried = false) {
   if (!REST_API_BASE) throw new Error('REST API base URL is not configured.');
   const { method = 'GET', body, headers = {}, auth = true } = options;
@@ -152,6 +181,7 @@ async function restFetch(path, options = {}, _retried = false) {
       err.status = res.status;
       throw err;
     }
+    notifyCreated201(res, payload, url);
     return payload;
   })();
 
@@ -202,6 +232,7 @@ async function webFetch(path, options = {}) {
       err.status = res.status;
       throw err;
     }
+    notifyCreated201(res, payload, url);
     return payload;
   })();
 
