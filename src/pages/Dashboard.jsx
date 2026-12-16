@@ -2,6 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ComplaintDetailsModal, isComplaintApproved } from './ComplaintDetailsModal';
 import { ServiceCategoriesDropdown, doesCategoryMatchSelection } from '../components/ServiceCategoriesDropdown';
+import { getAgencyStatus, isContractedRwaAgency } from '../utils/agencyHelpers';
+import { summarizeResidentOccupancy, doesTowerLabelMatch } from '../utils/propertyHierarchy';
 import {
   Wrench,
   Search,
@@ -24,6 +26,8 @@ export const Dashboard = () => {
     currentUser,
     apartments,
     selectedApartment,
+    assignedTowers = [],
+    isTowerRestricted = false,
     complaints,
     serviceCategories = [],
     registrationRequests,
@@ -182,22 +186,34 @@ export const Dashboard = () => {
   
   const pendingApprovalsCount = (registrationRequests || []).filter(r => r.status === 'Pending').length;
 
-  // Today's announcements (matches app simulated date Nov 10, 2026 or current system date)
+  // Today's announcements (matches current system date)
   const todaysAnnouncements = useMemo(() => {
     const today = new Date();
     const realTodayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const simulatedTodayStr = '2026-11-10';
 
     return (announcements || []).filter(ann => {
       if (!ann.publishedDate) return false;
-      const datePart = String(ann.publishedDate).split(' ')[0];
-      return datePart === simulatedTodayStr || datePart === realTodayStr;
+      const datePart = String(ann.publishedDate).split('T')[0].split(' ')[0];
+      return datePart === realTodayStr;
     });
   }, [announcements]);
 
   const todaysAnnouncementsCount = todaysAnnouncements.length;
-  const activeAgenciesCount = (agencies || []).filter(a => a.status === 'Active').length || (agencies || []).length;
-  const residentsCount = (residents || []).length;
+  const activeAgenciesCount = (agencies || []).filter(
+    (a) => isContractedRwaAgency(a) && getAgencyStatus(a) === 'Active'
+  ).length;
+  const scopedDashboardResidents = useMemo(() => {
+    const list = residents || [];
+    if (!selectedApartment || selectedApartment === 'All') return list;
+    return list.filter(
+      (r) => String(r.apartment || '').trim().toLowerCase() === String(selectedApartment).trim().toLowerCase()
+    );
+  }, [residents, selectedApartment]);
+  const residentSummary = useMemo(
+    () => summarizeResidentOccupancy(scopedDashboardResidents),
+    [scopedDashboardResidents]
+  );
+  const residentsCount = residentSummary.totalPeopleCount;
 
   // Resolution Rate
   const resolutionPct = Math.round((completedCount / (totalComplaintsCount || 1)) * 100);
@@ -249,6 +265,19 @@ export const Dashboard = () => {
           <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
             Dashboard
           </h1>
+          {isTowerRestricted && (
+            <span style={{
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              padding: '3px 10px',
+              borderRadius: '9999px',
+              backgroundColor: 'rgba(245, 158, 11, 0.14)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              color: '#B45309'
+            }}>
+              Assigned Scope: {assignedTowers.map((t) => t.blockName || t.blockId).filter(Boolean).join(', ')} Only
+            </span>
+          )}
         </div>
       </div>
 
@@ -421,7 +450,8 @@ export const Dashboard = () => {
               {residentsCount}
             </div>
             <div style={{ fontSize: '0.675rem', color: '#06B6D4', fontWeight: 600 }}>
-              Enclave members
+              {residentSummary.occupiedFlatsCount} flat{residentSummary.occupiedFlatsCount === 1 ? '' : 's'}
+              {residentSummary.familyCount > 0 ? ` • +${residentSummary.familyCount} family` : ''}
             </div>
           </div>
           <div style={{ width: '32px', height: '32px', borderRadius: '6px', backgroundColor: theme === 'dark' ? 'rgba(6, 182, 212, 0.2)' : '#ECFEFF', color: '#06B6D4', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -780,11 +810,19 @@ export const Dashboard = () => {
               }}
               title="Filter by Tower"
             >
-              <option value="All">All Towers & Areas</option>
-              <option value="Golden Tower 1">🏢 Tower 1 (GT-1)</option>
-              <option value="Golden Tower 2">🏢 Tower 2 (GT-2)</option>
-              <option value="Golden Tower 3">🏢 Tower 3 (GT-3)</option>
-              <option value="Common Area">🌳 Common Area</option>
+              <option value="All">
+                {isTowerRestricted ? `All Assigned (${assignedTowers.map((t) => t.blockName || t.blockId).join(', ')})` : 'All Towers & Areas'}
+              </option>
+              {[
+                { value: 'Golden Tower 1', label: '🏢 Tower 1 (GT-1)', match: 'Tower 1' },
+                { value: 'Golden Tower 2', label: '🏢 Tower 2 (GT-2)', match: 'Tower 2' },
+                { value: 'Golden Tower 3', label: '🏢 Tower 3 (GT-3)', match: 'Tower 3' }
+              ]
+                .filter((opt) => !isTowerRestricted || assignedTowers.some((a) => doesTowerLabelMatch(opt.match, a.blockName) || doesTowerLabelMatch(opt.value, a.blockName)))
+                .map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              {!isTowerRestricted && <option value="Common Area">🌳 Common Area</option>}
             </select>
 
             {(statusFilter !== 'Pending' || selectedCategories.length > 0 || towerFilter !== 'All' || searchTerm) && (

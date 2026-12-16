@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRwa } from '../context/RwaContext';
+import { getUserDisplayMeta } from '../utils/userDisplay';
 import { formatDateTime12h } from '../utils/dateFormat';
 import { 
   Moon, 
@@ -11,7 +12,8 @@ import {
   UserCheck, 
   Megaphone, 
   Calendar, 
-  CheckCircle2 
+  CheckCircle2,
+  Menu
 } from 'lucide-react';
 
 export const Header = () => {
@@ -21,9 +23,12 @@ export const Header = () => {
     setActiveTab,
     theme,
     toggleTheme,
+    setIsMobileSidebarOpen,
     notifications,
     markNotificationRead,
-    markAllNotificationsRead
+    markAllNotificationsRead,
+    assignedTowers = [],
+    isTowerRestricted = false
   } = useRwa();
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -49,9 +54,10 @@ export const Header = () => {
     'apartments': 'Property',
     'complaints': 'Services',
     'complaint': 'Services',
-    'submit-complaint': 'Submit Complaint',
+    'submit-complaint': 'Raise Service Request',
     'residence': 'Residence',
     'residents': 'Residence',
+    'register': 'Add Resident',
     'announcements': 'Announcements',
     'annouments': 'Announcements',
     'users': 'Users',
@@ -94,25 +100,39 @@ export const Header = () => {
       gap: '16px',
       color: '#FFFFFF'
     }}>
-      {/* Left: Page Title only (Logo removed as requested) */}
-      <div>
+      {/* Left: Mobile Drawer Trigger + Page Title */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          aria-label="Open navigation menu"
+          title="Menu"
+          onClick={() => setIsMobileSidebarOpen((prev) => !prev)}
+        >
+          <Menu size={18} strokeWidth={2} />
+        </button>
         <h2 style={{
           color: '#FFFFFF',
           fontSize: '1.25rem',
           fontWeight: 600,
           margin: 0,
           letterSpacing: '-0.01em',
-          lineHeight: 1.2
+          lineHeight: 1.2,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis'
         }}>
           {currentTitle}
         </h2>
       </div>
 
       {/* Right: Dark/Light Mode Toggle | Notification Bell | User Profile */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div className="header-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
         {/* 1. Theme toggle circle button */}
         <button
+          type="button"
           onClick={toggleTheme}
+          aria-label={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
           title={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
           style={{
             width: '36px',
@@ -409,14 +429,14 @@ export const Header = () => {
             fontWeight: 800,
             fontSize: '0.75rem'
           }}>
-            {currentUser.avatar || 'JD'}
+            {getUserDisplayMeta(currentUser).initials}
           </div>
 
-          <div style={{ fontSize: '0.8125rem', fontWeight: 700, color: '#FFFFFF', lineHeight: 1 }}>
+          <div className="header-user-name" style={{ fontSize: '0.8125rem', fontWeight: 700, color: '#FFFFFF', lineHeight: 1 }}>
             {currentUser.name}
           </div>
 
-          <span style={{
+          <span className="header-role-pill" style={{
             fontSize: '0.5625rem',
             fontWeight: 800,
             backgroundColor: '#1D4ED8',
@@ -426,8 +446,23 @@ export const Header = () => {
             letterSpacing: '0.05em',
             marginLeft: '2px'
           }}>
-            {currentUser.roleKey === 'president' ? 'ADMIN' : 'VP'}
+            {getUserDisplayMeta(currentUser).roleLabel}
           </span>
+          {isTowerRestricted && (
+            <span style={{
+              fontSize: '0.5625rem',
+              fontWeight: 800,
+              backgroundColor: 'rgba(245, 158, 11, 0.22)',
+              color: '#FCD34D',
+              border: '1px solid rgba(251, 191, 36, 0.4)',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              letterSpacing: '0.04em',
+              whiteSpace: 'nowrap'
+            }}>
+              {assignedTowers.map((t) => t.blockName || t.blockId).filter(Boolean).join(', ')}
+            </span>
+          )}
         </div>
       </div>
     </header>

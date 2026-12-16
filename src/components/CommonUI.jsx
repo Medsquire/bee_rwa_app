@@ -79,9 +79,9 @@ export const StatusPill = ({ status }) => {
 };
 
 export const PriorityBadge = ({ priority }) => {
-  const p = (priority || '').toLowerCase();
+  const p = (priority || '').toLowerCase().trim();
 
-  if (p === 'urgent') {
+  if (p === 'urgent' || p === 'high' || p === 'critical') {
     return (
       <span className="badge badge-priority-urgent">
         <ShieldAlert size={12} /> URGENT

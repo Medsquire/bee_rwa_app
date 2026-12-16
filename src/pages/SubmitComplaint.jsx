@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRwa } from '../context/RwaContext';
 import rwaApi from '../services/rwaApi';
+import { isBlockAccessible } from '../utils/propertyHierarchy';
 import { 
   PlusCircle, 
   Upload,
@@ -9,7 +10,7 @@ import {
 } from 'lucide-react';
 
 export const SubmitComplaint = () => {
-  const { apartments, issueCategories, submitComplaint, setActiveTab } = useRwa();
+  const { apartments, assignedTowers = [], isTowerRestricted = false, issueCategories, submitComplaint, setActiveTab } = useRwa();
   const [liveIssueCategories, setLiveIssueCategories] = useState(issueCategories || []);
 
   useEffect(() => {
@@ -82,11 +83,14 @@ export const SubmitComplaint = () => {
       .then((blocks) => {
         if (cancelled) return;
         const blockList = Array.isArray(blocks) ? blocks : [];
-        setTowerBlocks(blockList);
-        const names = blockList
+        const accessibleBlocks = blockList.filter((b) => isBlockAccessible(b, matchedApt.id, assignedTowers));
+        setTowerBlocks(accessibleBlocks);
+        const names = accessibleBlocks
           .map((b) => b.name || b.code)
           .filter(Boolean);
-        const list = names.length > 0 ? [...names, 'Common Area'] : ['Tower 1', 'Tower 2', 'Tower 3', 'Common Area'];
+        const list = isTowerRestricted
+          ? (names.length > 0 ? names : assignedTowers.map((t) => t.blockName).filter(Boolean))
+          : (names.length > 0 ? [...names, 'Common Area'] : ['Tower 1', 'Tower 2', 'Tower 3', 'Common Area']);
         setTowerOptions(list);
         setFormData((prev) => ({
           ...prev,
@@ -108,7 +112,7 @@ export const SubmitComplaint = () => {
       });
 
     return () => { cancelled = true; };
-  }, [formData.apartment, apartments]);
+  }, [formData.apartment, apartments, assignedTowers, isTowerRestricted]);
 
   const isCommonAreaSelected = String(formData.location || '').trim().toLowerCase() === 'common area';
 
@@ -284,7 +288,7 @@ export const SubmitComplaint = () => {
   return (
     <div style={{ maxWidth: '1150px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div>
-        <h1 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Submit Common Area Complaint</h1>
+        <h1 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Raise Service Request</h1>
       </div>
 
       <div 
@@ -569,7 +573,7 @@ export const SubmitComplaint = () => {
               disabled={isSubmitting}
               style={{ padding: '9px 24px', fontWeight: 600 }}
             >
-              <PlusCircle size={16} /> {isSubmitting ? 'Saving...' : 'Save'}
+              <PlusCircle size={16} /> {isSubmitting ? 'Submitting...' : 'Raise Service Request'}
             </button>
           </div>
         </form>

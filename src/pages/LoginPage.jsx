@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useRwa } from '../context/RwaContext';
+import { sanitizeIdentifierInput } from '../utils/phoneUtils';
 import beePropertyBg from '../assets/bee_rwa_property.jpg';
 import logoImg from '../assets/logo.jpg';
 import { 
@@ -155,17 +156,19 @@ export const LoginPage = () => {
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '13px' }}>
           {/* Email or Phone input */}
           <div>
-            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'rgba(255, 255, 255, 0.9)', marginBottom: '5px' }}>
+            <label htmlFor="login-identifier" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'rgba(255, 255, 255, 0.9)', marginBottom: '5px' }}>
               Email or Phone Number
             </label>
             <div style={{ position: 'relative' }}>
               <User size={15} strokeWidth={1.5} style={{ position: 'absolute', left: '12px', top: '11px', color: 'rgba(255, 255, 255, 0.45)' }} />
               <input
+                id="login-identifier"
+                name="identifier"
                 type="text"
                 className="form-control login-input"
                 placeholder="Email or 10-digit phone number"
                 value={username}
-                onChange={e => { setUsername(e.target.value); setError(''); }}
+                onChange={e => { setUsername(sanitizeIdentifierInput(e.target.value)); setError(''); }}
                 style={{
                   paddingLeft: '36px',
                   backgroundColor: 'rgba(255, 255, 255, 0.07)',
@@ -182,12 +185,14 @@ export const LoginPage = () => {
 
           {/* Password input */}
           <div>
-            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'rgba(255, 255, 255, 0.9)', marginBottom: '5px' }}>
+            <label htmlFor="login-password" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'rgba(255, 255, 255, 0.9)', marginBottom: '5px' }}>
               Password
             </label>
             <div style={{ position: 'relative' }}>
               <Lock size={15} strokeWidth={1.5} style={{ position: 'absolute', left: '12px', top: '11px', color: 'rgba(255, 255, 255, 0.45)' }} />
               <input
+                id="login-password"
+                name="password"
                 type={showPassword ? 'text' : 'password'}
                 className="form-control login-input"
                 placeholder="Enter password"
@@ -207,6 +212,8 @@ export const LoginPage = () => {
               />
               <button
                 type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                title={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword(!showPassword)}
                 style={{
                   position: 'absolute',
@@ -226,10 +233,7 @@ export const LoginPage = () => {
 
           {/* Remember me & Forgot Password */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.75rem', color: 'rgba(255, 255, 255, 0.65)' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-              <input type="checkbox" defaultChecked style={{ accentColor: 'var(--electric-blue)' }} />
-              <span>Remember session</span>
-            </label>
+            
             <button
               type="button"
               onClick={() => setShowForgotModal(true)}
@@ -317,6 +321,8 @@ export const LoginPage = () => {
               </div>
               <button
                 type="button"
+                aria-label="Close password recovery modal"
+                title="Close"
                 onClick={() => { setShowForgotModal(false); setForgotSubmitted(false); setForgotEmail(''); }}
                 style={{
                   background: 'none',
@@ -360,12 +366,17 @@ export const LoginPage = () => {
               </div>
             ) : (
               <form onSubmit={handleForgotSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <label htmlFor="forgot-email" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'rgba(255, 255, 255, 0.85)', marginBottom: '6px' }}>
+                  Registered Email Address
+                </label>
                 <input
+                  id="forgot-email"
+                  name="forgotEmail"
                   type="text"
                   className="form-control"
-                  placeholder="e.g. sujana@beeproperty.org"
+                  placeholder="e.g. sujana@gmail.com"
                   value={forgotEmail}
-                  onChange={e => setForgotEmail(e.target.value)}
+                  onChange={e => setForgotEmail(sanitizeIdentifierInput(e.target.value))}
                   style={{
                     height: '38px',
                     fontSize: '0.8125rem',

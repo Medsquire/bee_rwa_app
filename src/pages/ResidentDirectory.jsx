@@ -1,7 +1,9 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useRwa } from '../context/RwaContext';
+import { sanitizePhone10, normalizeStoredPhone10, isValidPhone10 } from '../utils/phoneUtils';
 import { ApartmentBadge, StatusPill, StatCard, Modal } from '../components/CommonUI';
 import rwaApi from '../services/rwaApi';
+import { fetchPropertyBlocksMap, normalizeBlockHierarchy, summarizeResidentOccupancy, isBlockAccessible } from '../utils/propertyHierarchy';
 import { 
   Users, 
   Search, 
@@ -30,22 +32,35 @@ import {
   Save,
   X,
   ChevronDown,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Lock
 } from 'lucide-react';
 
 export const ResidentDirectory = () => {
-  const { residents, selectedApartment, setSelectedApartment, apartments, setActiveTab, updateResident } = useRwa();
+  const {
+    residents,
+    selectedApartment,
+    setSelectedApartment,
+    apartments,
+    assignedTowers = [],
+    isTowerRestricted = false,
+    propertyBlocksMap = {},
+    setPropertyBlocksMap,
+    setActiveTab,
+    updateResident
+  } = useRwa();
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [viewMode, setViewMode] = useState('tower-floor-flat'); // 'tower-floor-flat' or 'list'
   
-  // Complex & Tower / Floor selectors (hydrated from live database)
+  // Complex & Tower / Floor selectors (hydrated from live database; always 1 concrete tower at a time)
   const [selectedComplex, setSelectedComplex] = useState(apartments?.[0]?.name || 'Golden Apartment');
-  const [selectedTower, setSelectedTower] = useState('All');
+  const [selectedTower, setSelectedTower] = useState('');
   const [selectedFloor, setSelectedFloor] = useState('All');
   const [occupancyFilter, setOccupancyFilter] = useState('All');
   const [showTowerFloorFilters, setShowTowerFloorFilters] = useState(false);
-  const [propertyBlocksMap, setPropertyBlocksMap] = useState({});
+  const [isFloorMenuOpen, setIsFloorMenuOpen] = useState(false);
+  const floorMenuRef = useRef(null);
   const [selectedResidentModal, setSelectedResidentModal] = useState(null);
   const [isEditingModal, setIsEditingModal] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -61,7 +76,7 @@ export const ResidentDirectory = () => {
     if (!resident) return;
     setEditForm({
       name: resident.name || '',
-      phone: resident.phone || '',
+      phone: normalizeStoredPhone10(resident.phone),
       email: resident.email || '',
       type: resident.type || 'Flat Owner',
       parking: resident.parking || '',
@@ -76,6 +91,11 @@ export const ResidentDirectory = () => {
 
     if (!editForm.name.trim() || !editForm.phone.trim()) {
       alert('Please provide Name and Contact Phone.');
+      return;
+    }
+
+    if (!isValidPhone10(editForm.phone)) {
+      alert('Please enter a valid 10-digit phone number.');
       return;
     }
 
@@ -102,31 +122,43 @@ export const ResidentDirectory = () => {
 
   useEffect(() => {
     if (!Array.isArray(apartments) || apartments.length === 0) return;
+    const missingProps = apartments.filter((apt) => !propertyBlocksMap[String(apt.id || '')]);
+    if (missingProps.length === 0) return;
     let cancelled = false;
-    Promise.allSettled(
-      apartments.map(async (apt) => ({
-        propertyId: String(apt.id || ''),
-        blocks: await rwaApi.getPropertyBlocks(apt.id)
-      }))
-    ).then((results) => {
-      if (cancelled) return;
-      const nextMap = {};
-      results.forEach((res) => {
-        if (res.status === 'fulfilled' && res.value?.propertyId) {
-          nextMap[res.value.propertyId] = Array.isArray(res.value.blocks) ? res.value.blocks : [];
-        }
-      });
-      setPropertyBlocksMap(nextMap);
+    fetchPropertyBlocksMap(missingProps, rwaApi.getPropertyBlocks).then((nextMap) => {
+      if (cancelled || Object.keys(nextMap).length === 0) return;
+      if (setPropertyBlocksMap) {
+        setPropertyBlocksMap((prev) => ({ ...prev, ...nextMap }));
+      }
     });
     return () => { cancelled = true; };
-  }, [apartments]);
+  }, [apartments, propertyBlocksMap, setPropertyBlocksMap]);
+
+  useEffect(() => {
+    if (!isFloorMenuOpen) return;
+    const handleOutside = (e) => {
+      if (floorMenuRef.current && !floorMenuRef.current.contains(e.target)) {
+        setIsFloorMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isFloorMenuOpen]);
+
+  const effectiveComplex = useMemo(() => {
+    if (isTowerRestricted && apartments?.length > 0) {
+      const valid = apartments.some((a) => String(a.name || '').trim().toLowerCase() === String(selectedComplex || '').trim().toLowerCase());
+      return valid ? selectedComplex : (apartments[0]?.name || '');
+    }
+    return selectedComplex;
+  }, [isTowerRestricted, apartments, selectedComplex]);
 
   useEffect(() => {
     setListPage(1);
-  }, [searchTerm, typeFilter, selectedApartment, selectedComplex]);
+  }, [searchTerm, typeFilter, selectedApartment, effectiveComplex, selectedTower]);
 
   useEffect(() => {
-    setSelectedTower('All');
+    setSelectedTower('');
     setSelectedFloor('All');
   }, [selectedComplex]);
 
@@ -146,99 +178,70 @@ export const ResidentDirectory = () => {
     scrollToTop();
   };
 
-  // Only Flat Owners or Tenants (exclude family members). If a Tenant occupies the flat, display the Tenant.
-  const primaryResidents = useMemo(() => {
-    const valid = (residents || []).filter((r) => {
-      const t = String(r.type || r.residentType || '').trim().toLowerCase();
-      return t === 'flat owner' || t === 'owner' || t === 'tenant';
-    });
+  // Aggregate primary flat occupancy vs household family members for the active complex
+  const complexAllResidents = useMemo(() => {
+    if (effectiveComplex === 'All') return residents || [];
+    return (residents || []).filter(
+      (r) => String(r.apartment || '').trim().toLowerCase() === effectiveComplex.trim().toLowerCase()
+    );
+  }, [residents, effectiveComplex]);
 
-    const flatGroups = new Map();
-    valid.forEach((r) => {
-      const propKey = String(r.propertyId || r.apartment || '').trim().toLowerCase();
-      const blkKey = String(r.blockCode || r.tower || '').trim().toLowerCase();
-      const flKey = String(r.floor || r.floorNumber || 1);
-      const flatKey = String(r.flat || r.flatNumber || '').trim().toLowerCase();
-      const key = `${propKey}|${blkKey}|${flKey}|${flatKey}`;
-      if (!flatGroups.has(key)) flatGroups.set(key, []);
-      flatGroups.get(key).push(r);
-    });
+  const occupancySummary = useMemo(
+    () => summarizeResidentOccupancy(complexAllResidents),
+    [complexAllResidents]
+  );
 
-    const chosen = [];
-    flatGroups.forEach((group) => {
-      const tenants = group.filter((r) => String(r.type || r.residentType || '').trim().toLowerCase() === 'tenant');
-      chosen.push(tenants.length > 0 ? tenants[0] : group[0]);
-    });
-    return chosen;
-  }, [residents]);
+  const complexPrimaryResidents = occupancySummary.primaryResidents;
 
-  const complexPrimaryResidents = useMemo(() => {
-    if (selectedComplex === 'All') return primaryResidents;
-    return primaryResidents.filter((r) => String(r.apartment || '').trim().toLowerCase() === selectedComplex.trim().toLowerCase());
-  }, [primaryResidents, selectedComplex]);
-
-  // Dynamic tower mapping built strictly from live SQL property blocks & residents
+  // Dynamic tower mapping built strictly from live SQL property blocks & RWA tower access scope
   const allTowers = useMemo(() => {
     const towers = [];
     const seenKeys = new Set();
     const colors = ['#2563EB', '#F59E0B', '#10B981', '#8B5CF6'];
     let colorIdx = 0;
 
-    const targetApartments = selectedComplex === 'All'
+    const targetApartments = effectiveComplex === 'All'
       ? (apartments || [])
-      : (apartments || []).filter((a) => String(a.name || '').trim().toLowerCase() === selectedComplex.trim().toLowerCase());
+      : (apartments || []).filter((a) => String(a.name || '').trim().toLowerCase() === effectiveComplex.trim().toLowerCase());
 
     targetApartments.forEach((apt) => {
       const propId = String(apt.id || '');
       const aptName = apt.name || '';
       const blocks = Array.isArray(propertyBlocksMap[propId]) && propertyBlocksMap[propId].length > 0
         ? propertyBlocksMap[propId]
-        : (Array.isArray(apt.blocks) ? apt.blocks : Array.isArray(apt.towers) ? apt.towers : []);
+        : normalizeBlockHierarchy(Array.isArray(apt.blocks) ? apt.blocks : Array.isArray(apt.towers) ? apt.towers : []);
 
-      blocks.forEach((blk) => {
-        const blkName = blk.name || blk.blockName || blk.code || 'Tower';
-        const blkCode = blk.code || blk.prefix || blkName;
-        const uniqueKey = `${propId}|${blkCode}`;
-        if (seenKeys.has(uniqueKey)) return;
-        seenKeys.add(uniqueKey);
+      blocks
+        .filter((blk) => isBlockAccessible(blk, propId, assignedTowers))
+        .forEach((blk) => {
+          const blkName = blk.name || blk.blockName || blk.code || 'Tower';
+          const blkCode = blk.code || blk.prefix || blkName;
+          const uniqueKey = `${propId}|${blkCode}`;
+          if (seenKeys.has(uniqueKey)) return;
+          seenKeys.add(uniqueKey);
 
-        const rawFloors = Array.isArray(blk.floors) ? blk.floors : [];
-        const normalizedFloors = rawFloors
-          .map((fl) => ({
-            floorNumber: Number(fl.floorNumber || 1),
-            flats: (Array.isArray(fl.flats) ? fl.flats : [])
-              .map((ft) => ({ number: String(ft.number || ft.flatNumber || '') }))
-              .filter((ft) => ft.number)
-              .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }))
-          }))
-          .sort((a, b) => a.floorNumber - b.floorNumber);
-
-        const totalFloors = Number(blk.floorsCount || blk.totalFloors || normalizedFloors.length || 1);
-        const totalFlatsInBlk = Number(
-          blk.flatsCount ||
-          normalizedFloors.reduce((s, fl) => s + fl.flats.length, 0) ||
-          0
-        );
-
-        towers.push({
-          code: uniqueKey,
-          propertyId: propId,
-          name: blkName,
-          complex: aptName,
-          prefix: blkCode,
-          altPrefix: blkName,
-          floors: totalFloors,
-          totalFlatsCount: totalFlatsInBlk,
-          floorsList: normalizedFloors,
-          unitsPerFloor: normalizedFloors[0]?.flats?.length || Number(blk.unitsPerFloor || 0),
-          color: colors[colorIdx++ % colors.length]
+          towers.push({
+            code: uniqueKey,
+            blockId: blk.id ? String(blk.id) : '',
+            propertyId: propId,
+            name: blkName,
+            complex: aptName,
+            prefix: blkCode,
+            altPrefix: blkName,
+            floors: blk.floorsCount || 1,
+            totalFlatsCount: blk.flatsCount || 0,
+            floorsList: blk.floorsList || [],
+            unitsPerFloor: blk.unitsPerFloor || 0,
+            color: colors[colorIdx++ % colors.length]
+          });
         });
-      });
     });
 
     if (towers.length === 0) {
       complexPrimaryResidents.forEach((r) => {
         const blkName = r.tower || r.blockName || r.apartment || 'Tower 1';
+        const pseudoBlock = { id: r.blockId || '', name: blkName, code: r.blockCode || blkName, prefix: r.blockCode || blkName };
+        if (!isBlockAccessible(pseudoBlock, r.propertyId, assignedTowers)) return;
         const uniqueKey = `${r.propertyId || r.apartment}|${r.blockCode || blkName}`;
         if (seenKeys.has(uniqueKey)) return;
         seenKeys.add(uniqueKey);
@@ -258,39 +261,46 @@ export const ResidentDirectory = () => {
       });
     }
 
+    // Keep towers deterministically ordered (e.g., Tower A / Tower 1 first)
+    towers.sort((a, b) => {
+      const propCmp = String(a.propertyId || '').localeCompare(String(b.propertyId || ''), undefined, { numeric: true });
+      if (propCmp !== 0) return propCmp;
+      return String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' });
+    });
+
     return towers;
-  }, [apartments, propertyBlocksMap, selectedComplex, complexPrimaryResidents]);
+  }, [apartments, propertyBlocksMap, effectiveComplex, complexPrimaryResidents, assignedTowers]);
 
   const currentComplexTowers = allTowers;
-  const maxTowerFloor = useMemo(() => {
-    if (selectedTower !== 'All') {
-      const t = allTowers.find((tw) => tw.code === selectedTower);
-      return Number(t?.floors || 1);
-    }
-    return Math.max(1, ...allTowers.map((t) => Number(t.floors || 1)));
-  }, [allTowers, selectedTower]);
 
-  const currentTowerObj = selectedTower === 'All'
-    ? {
-        code: 'All',
-        name: selectedComplex === 'All' ? 'All Apartments & Towers' : `${selectedComplex} (All Towers)`,
-        complex: selectedComplex,
-        prefix: '',
-        altPrefix: '',
-        floors: maxTowerFloor,
-        unitsPerFloor: 0,
-        color: '#2563EB'
-      }
-    : (allTowers.find(t => t.code === selectedTower) || allTowers[0] || {
-        code: 'All',
-        name: 'No Towers',
-        complex: selectedComplex,
-        prefix: '',
-        altPrefix: '',
-        floors: 0,
-        unitsPerFloor: 0,
-        color: '#2563EB'
-      });
+  // Always default to Tower A / Tower 1 (first accessible tower) and show 1 tower at a time
+  const defaultTowerObj = useMemo(() => {
+    if (allTowers.length === 0) return null;
+    return (
+      allTowers.find((t) => /\b(tower|block)[-\s]*(a|1)\b/i.test(String(t.name || ''))) ||
+      allTowers[0]
+    );
+  }, [allTowers]);
+
+  const activeTowerCode = useMemo(() => {
+    if (selectedTower && allTowers.some((t) => t.code === selectedTower)) {
+      return selectedTower;
+    }
+    return defaultTowerObj?.code || allTowers[0]?.code || '';
+  }, [selectedTower, allTowers, defaultTowerObj]);
+
+  const currentTowerObj = useMemo(() => {
+    return allTowers.find((t) => t.code === activeTowerCode) || allTowers[0] || {
+      code: '',
+      name: 'No Accessible Tower',
+      complex: effectiveComplex,
+      prefix: '',
+      altPrefix: '',
+      floors: 0,
+      unitsPerFloor: 0,
+      color: '#2563EB'
+    };
+  }, [allTowers, activeTowerCode, effectiveComplex]);
 
   const doesResidentMatchTower = (res, tow) => {
     if (!res || !tow) return false;
@@ -305,18 +315,25 @@ export const ResidentDirectory = () => {
     return (towPrefix && (resBlk === towPrefix || resTower === towPrefix)) || (towName && resTower === towName);
   };
 
-  // Overall flats count across live towers
+  // Resident & occupancy summary scoped strictly to the currently selected Tower
+  const towerAllResidents = useMemo(() => {
+    if (!currentTowerObj?.code) return [];
+    return complexAllResidents.filter((r) => doesResidentMatchTower(r, currentTowerObj));
+  }, [complexAllResidents, currentTowerObj]);
+
+  const towerOccupancySummary = useMemo(
+    () => summarizeResidentOccupancy(towerAllResidents),
+    [towerAllResidents]
+  );
+
+  // Overall flats count across the currently chosen tower
   const totalFlatsCount = useMemo(() => {
-    return allTowers.reduce((sum, tow) => {
-      const fromMeta = Number(tow.totalFlatsCount || 0);
-      if (fromMeta > 0) return sum + fromMeta;
-      let towerFlats = 0;
-      for (let f = 1; f <= tow.floors; f++) {
-        towerFlats += tow.unitsPerFloor || 0;
-      }
-      return sum + Math.max(towerFlats, complexPrimaryResidents.filter((r) => doesResidentMatchTower(r, tow)).length);
-    }, 0);
-  }, [allTowers, complexPrimaryResidents]);
+    if (!currentTowerObj?.code) return 0;
+    const fromMeta = Number(currentTowerObj.totalFlatsCount || 0);
+    if (fromMeta > 0) return fromMeta;
+    const estimated = Number(currentTowerObj.floors || 0) * Number(currentTowerObj.unitsPerFloor || 0);
+    return Math.max(estimated, towerOccupancySummary.occupiedFlatsCount);
+  }, [currentTowerObj, towerOccupancySummary.occupiedFlatsCount]);
 
   // Helper to get tower and floor for a resident
   const getResidentLocation = (res) => {
@@ -385,20 +402,20 @@ export const ResidentDirectory = () => {
     return false;
   };
 
-  // Filtered residents for list view
+  // Filtered residents for list view (also scoped to the single chosen tower)
   const filteredResidents = useMemo(() => {
     return enrichedResidents
       .filter(r => {
-        const matchesComplex = selectedComplex === 'All' ||
-          r.apartment?.toLowerCase() === selectedComplex.toLowerCase();
+        const matchesComplex = effectiveComplex === 'All' ||
+          r.apartment?.toLowerCase() === effectiveComplex.toLowerCase();
         const matchesType = typeFilter === 'All' || r.type === typeFilter;
-        const matchesTower = selectedTower === 'All' || r.towerKey === selectedTower || r.tower === selectedTower;
+        const matchesTower = !activeTowerCode || r.towerKey === activeTowerCode;
         const matchesFloor = selectedFloor === 'All' || Number(r.floor) === Number(selectedFloor);
 
         const fakeFlatItem = { flatNo: r.flat, resident: r, occupied: true };
         const matchesSearch = isFlatMatching(fakeFlatItem, searchTerm);
 
-        return matchesComplex && matchesType && matchesSearch && (viewMode === 'list' ? true : matchesTower && matchesFloor);
+        return matchesComplex && matchesType && matchesTower && matchesSearch && (viewMode === 'list' ? true : matchesFloor);
       })
       .slice()
       .sort((a, b) => {
@@ -408,7 +425,7 @@ export const ResidentDirectory = () => {
         if (tCmp !== 0) return tCmp;
         return String(a.flat || '').localeCompare(String(b.flat || ''), undefined, { numeric: true });
       });
-  }, [enrichedResidents, selectedComplex, typeFilter, selectedTower, selectedFloor, searchTerm, viewMode]);
+  }, [enrichedResidents, effectiveComplex, typeFilter, activeTowerCode, selectedFloor, searchTerm, viewMode]);
 
   // List Directory Pagination Calculations
   const totalListPages = Math.max(1, Math.ceil(filteredResidents.length / itemsPerPage));
@@ -426,23 +443,22 @@ export const ResidentDirectory = () => {
     }
   };
 
-  // Generate floor structure in ascending order (Floor 1 -> Floor N) with all flats sorted order-wise
+  // Strict single-tower floor hierarchy (never mix multiple towers at once)
   const floorHierarchy = useMemo(() => {
-    const activeTowers = selectedTower === 'All'
-      ? allTowers
-      : allTowers.filter((t) => t.code === selectedTower);
+    const activeTowers = currentTowerObj?.code ? [currentTowerObj] : [];
+    if (activeTowers.length === 0) return [];
 
     const totalFloors = Math.max(
       1,
       ...activeTowers.map((t) => Number(t.floors || 1)),
-      ...enrichedResidents.map((r) => Number(r.floor || 1))
+      ...enrichedResidents.filter((r) => r.towerKey === activeTowerCode).map((r) => Number(r.floor || 1))
     );
     const floorsArray = [];
 
     for (let f = 1; f <= totalFloors; f++) {
       const floorResidents = enrichedResidents.filter((r) =>
         Number(r.floor || 1) === f &&
-        (selectedTower === 'All' || r.towerKey === selectedTower)
+        r.towerKey === activeTowerCode
       );
 
       const flatsOnFloor = [];
@@ -504,7 +520,7 @@ export const ResidentDirectory = () => {
     }
 
     return floorsArray;
-  }, [allTowers, selectedTower, enrichedResidents]);
+  }, [currentTowerObj, activeTowerCode, enrichedResidents]);
 
   // Filtered floors based on floor selection, occupancy filter, and search query
   const visibleFloorsList = useMemo(() => {
@@ -534,14 +550,14 @@ export const ResidentDirectory = () => {
       });
   }, [floorHierarchy, selectedFloor, occupancyFilter, searchTerm]);
 
-  // Check if search query matches residents in other towers
+  // Check if search query matches residents in other accessible towers
   const otherTowerMatches = useMemo(() => {
-    if (!searchTerm.trim() || selectedTower === 'All') return [];
+    if (!searchTerm.trim() || !activeTowerCode) return [];
     const cleanTerm = searchTerm.trim().toLowerCase().replace(/[-\s]/g, '');
     const term = searchTerm.trim().toLowerCase();
 
     return allTowers
-      .filter(t => t.code !== selectedTower)
+      .filter(t => t.code !== activeTowerCode)
       .map(tow => {
         const matches = enrichedResidents.filter(r => {
           if (r.towerKey !== tow.code) return false;
@@ -559,14 +575,14 @@ export const ResidentDirectory = () => {
         return { tower: tow, matches };
       })
       .filter(item => item.matches.length > 0);
-  }, [searchTerm, selectedTower, allTowers, enrichedResidents]);
+  }, [searchTerm, activeTowerCode, allTowers, enrichedResidents]);
 
   const totalFloorPages = Math.ceil(visibleFloorsList.length / FLOORS_PER_PAGE);
 
   // Reset to page 1 whenever tower, floor filter, occupancy, or search term changes
   useEffect(() => {
     setCurrentFloorPage(1);
-  }, [selectedTower, selectedFloor, occupancyFilter, searchTerm]);
+  }, [activeTowerCode, selectedFloor, occupancyFilter, searchTerm]);
 
   // Paginated slice: 3 floors per page
   const paginatedFloors = useMemo(() => {
@@ -574,32 +590,194 @@ export const ResidentDirectory = () => {
     return visibleFloorsList.slice(startIndex, startIndex + FLOORS_PER_PAGE);
   }, [visibleFloorsList, currentFloorPage]);
 
-  const ownersCount = enrichedResidents.filter(r => r.type === 'Flat Owner').length;
-  const tenantsCount = enrichedResidents.filter(r => r.type === 'Tenant').length;
+  const ownersCount = towerOccupancySummary.ownersCount;
+  const tenantsCount = towerOccupancySummary.tenantsCount;
 
-  // Tower level occupancy stats
+  // Shared Floor-Wise Pagination Bar Renderer
+  const renderFloorPaginationBar = (position = 'bottom') => {
+    if (totalFloorPages <= 1) return null;
+    const isTop = position === 'top';
+    return (
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '10px',
+        backgroundColor: 'var(--card-bg)',
+        padding: isTop ? '10px 16px' : '14px 20px',
+        borderRadius: '10px',
+        border: '1px solid var(--border-color)',
+        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.03)',
+        marginTop: isTop ? '0' : '6px'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            backgroundColor: 'var(--bg-hover)',
+            color: 'var(--text-secondary)',
+            padding: '4px 10px',
+            borderRadius: '8px',
+            fontSize: '0.8125rem',
+            fontWeight: 600,
+            border: '1px solid var(--border-color)'
+          }}>
+            <span>Floors</span>
+            <strong style={{ color: 'var(--text-primary)' }}>
+              {paginatedFloors[0]?.floorNumber}–{paginatedFloors[paginatedFloors.length - 1]?.floorNumber}
+            </strong>
+            <span style={{ color: 'var(--text-muted)' }}>/</span>
+            <strong style={{ color: 'var(--text-primary)' }}>{visibleFloorsList.length}</strong>
+          </span>
+
+          <span style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            backgroundColor: 'rgba(37, 99, 235, 0.12)',
+            color: 'var(--electric-blue)',
+            padding: '4px 10px',
+            borderRadius: '8px',
+            fontSize: '0.8125rem',
+            fontWeight: 700,
+            border: '1px solid rgba(37, 99, 235, 0.25)'
+          }}>
+            <span>Page</span>
+            <strong>{currentFloorPage} / {totalFloorPages}</strong>
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <button
+            type="button"
+            onClick={() => handlePageChange(Math.max(1, currentFloorPage - 1))}
+            disabled={currentFloorPage === 1}
+            style={{
+              width: '30px',
+              height: '30px',
+              borderRadius: '6px',
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'var(--bg-hover)',
+              color: 'var(--text-primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: currentFloorPage === 1 ? 0.35 : 1,
+              cursor: currentFloorPage === 1 ? 'not-allowed' : 'pointer'
+            }}
+            title="Previous Page"
+            aria-label="Previous Page"
+          >
+            <ChevronLeft size={15} />
+          </button>
+
+          {Array.from({ length: totalFloorPages }, (_, i) => i + 1)
+            .filter(page => {
+              if (totalFloorPages <= 7) return true;
+              if (page === 1 || page === totalFloorPages) return true;
+              return Math.abs(page - currentFloorPage) <= 1;
+            })
+            .reduce((acc, page, idx, arr) => {
+              if (idx > 0 && page - arr[idx - 1] > 1) {
+                acc.push('ellipsis-' + page);
+              }
+              acc.push(page);
+              return acc;
+            }, [])
+            .map((item) => {
+              if (typeof item === 'string' && item.startsWith('ellipsis')) {
+                return (
+                  <span key={item} style={{ padding: '0 4px', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+                    …
+                  </span>
+                );
+              }
+              const pageNum = item;
+              const isCurrent = pageNum === currentFloorPage;
+              return (
+                <button
+                  type="button"
+                  key={pageNum}
+                  onClick={() => handlePageChange(pageNum)}
+                  style={{
+                    width: '30px',
+                    height: '30px',
+                    borderRadius: '6px',
+                    border: isCurrent ? '1px solid var(--electric-blue)' : '1px solid var(--border-color)',
+                    backgroundColor: isCurrent ? 'var(--electric-blue)' : 'var(--bg-hover)',
+                    color: isCurrent ? '#FFFFFF' : 'var(--text-primary)',
+                    fontWeight: isCurrent ? 800 : 600,
+                    fontSize: '0.8125rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {pageNum}
+                </button>
+              );
+            })}
+
+          <button
+            type="button"
+            onClick={() => handlePageChange(Math.min(totalFloorPages, currentFloorPage + 1))}
+            disabled={currentFloorPage === totalFloorPages}
+            style={{
+              width: '30px',
+              height: '30px',
+              borderRadius: '6px',
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'var(--bg-hover)',
+              color: 'var(--text-primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: currentFloorPage === totalFloorPages ? 0.35 : 1,
+              cursor: currentFloorPage === totalFloorPages ? 'not-allowed' : 'pointer'
+            }}
+            title="Next Page"
+            aria-label="Next Page"
+          >
+            <ChevronRight size={15} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  // Tower level occupancy stats (strictly for the active single tower)
   const currentTowerStats = useMemo(() => {
-    const flats = currentTowerObj.code === 'All'
-      ? totalFlatsCount
-      : Number(currentTowerObj.totalFlatsCount || (currentTowerObj.floors * currentTowerObj.unitsPerFloor) || 0);
-    const occupied = currentTowerObj.code === 'All'
-      ? enrichedResidents.length
-      : enrichedResidents.filter(r => r.towerKey === currentTowerObj.code).length;
+    const flats = totalFlatsCount;
+    const occupied = towerOccupancySummary.occupiedFlatsCount;
     const unoccupied = Math.max(0, flats - occupied);
     const rate = flats > 0 ? ((occupied / flats) * 100).toFixed(1) : 0;
     return { flats, occupied, unoccupied, rate };
-  }, [currentTowerObj, totalFlatsCount, enrichedResidents]);
+  }, [totalFlatsCount, towerOccupancySummary.occupiedFlatsCount]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div>
-              <h1 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Residence</h1>
-             
-            </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <h1 style={{ fontSize: '1.5rem', fontWeight: 800, margin: 0 }}>Residence</h1>
+            {isTowerRestricted && (
+              <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '3px 10px',
+                borderRadius: '9999px',
+                backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                color: '#B45309',
+                fontSize: '0.75rem',
+                fontWeight: 700
+              }}>
+                <Lock size={12} />
+                Assigned Access: {allTowers.map((t) => t.name).join(', ') || 'Assigned Tower'} Only
+              </span>
+            )}
           </div>
         </div>
 
@@ -656,12 +834,12 @@ export const ResidentDirectory = () => {
         </div>
       </div>
 
-      {/* Directory Metrics */}
+      {/* Directory Metrics (scoped to selected Tower) */}
       <div className="grid-cols-4" style={{ gap: '14px' }}>
         <StatCard 
           title="TOTAL RESIDENTS" 
-          value={enrichedResidents.length} 
-          subtitle="Owners & Tenants"
+          value={towerOccupancySummary.totalPeopleCount} 
+          subtitle={`${towerOccupancySummary.occupiedFlatsCount} flat${towerOccupancySummary.occupiedFlatsCount === 1 ? '' : 's'}${towerOccupancySummary.familyCount > 0 ? ` • +${towerOccupancySummary.familyCount} family` : ''} • ${currentTowerObj.name}`}
           icon={Users} 
           color="blue" 
           compact
@@ -669,7 +847,7 @@ export const ResidentDirectory = () => {
         <StatCard 
           title="FLAT OWNERS" 
           value={ownersCount}  
-          subtitle={`${Math.round((ownersCount / (enrichedResidents.length || 1)) * 100)}% Title deeds`}
+          subtitle={`${Math.round((ownersCount / (towerOccupancySummary.occupiedFlatsCount || 1)) * 100)}% of occupied flats`}
           icon={Key} 
           color="indigo" 
           compact
@@ -677,7 +855,7 @@ export const ResidentDirectory = () => {
         <StatCard 
           title="TENANTS" 
           value={tenantsCount} 
-          subtitle={`${Math.round((tenantsCount / (enrichedResidents.length || 1)) * 100)}% Leaseholders`}
+          subtitle={`${Math.round((tenantsCount / (towerOccupancySummary.occupiedFlatsCount || 1)) * 100)}% of occupied flats`}
           icon={CheckCircle2} 
           color="cyan" 
           compact
@@ -715,8 +893,8 @@ export const ResidentDirectory = () => {
                 </div>
               </div>
             </div>
-            <div style={{ fontSize: '0.675rem', color: '#F59E0B', fontWeight: 600, marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '180px' }}>
-              {selectedComplex === 'All' ? 'All Apartments' : (allTowers.map(t => t.name).join(', ') || selectedComplex)}
+            <div style={{ fontSize: '0.675rem', color: '#F59E0B', fontWeight: 600, marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '185px' }}>
+              {currentTowerStats.occupied} Occupied • {currentTowerStats.unoccupied} Vacant
             </div>
           </div>
           <div style={{ 
@@ -744,8 +922,8 @@ export const ResidentDirectory = () => {
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: '12px',
-          paddingBottom: showTowerFloorFilters ? '14px' : '0',
-          borderBottom: showTowerFloorFilters ? '1px solid var(--border-color)' : 'none'
+          paddingBottom: (viewMode === 'tower-floor-flat' && showTowerFloorFilters) ? '14px' : '0',
+          borderBottom: (viewMode === 'tower-floor-flat' && showTowerFloorFilters) ? '1px solid var(--border-color)' : 'none'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{
@@ -762,19 +940,22 @@ export const ResidentDirectory = () => {
             }}>
               <Building2 size={16} />
               <select
-                value={selectedComplex}
+                aria-label="Filter by Apartment"
+                value={effectiveComplex}
                 onChange={(e) => setSelectedComplex(e.target.value)}
+                disabled={apartments.length <= 1}
                 style={{
                   border: 'none',
                   background: 'transparent',
                   color: '#1D4ED8',
                   fontWeight: 800,
                   fontSize: '0.875rem',
-                  cursor: 'pointer',
-                  outline: 'none'
+                  cursor: apartments.length <= 1 ? 'default' : 'pointer',
+                  outline: 'none',
+                  paddingRight: '8px'
                 }}
               >
-                <option value="All">All Apartments</option>
+                {!isTowerRestricted && apartments.length > 1 && <option value="All">All Apartments</option>}
                 {(apartments || []).map((apt) => (
                   <option key={apt.id || apt.name} value={apt.name}>{apt.name}</option>
                 ))}
@@ -787,13 +968,14 @@ export const ResidentDirectory = () => {
                 borderRadius: '8px',
                 fontWeight: 800
               }}>
-                {allTowers.length} {allTowers.length === 1 ? 'Block' : 'Blocks'} • {enrichedResidents.length} Residents
+                {currentTowerObj.name} • {currentTowerStats.occupied} Occupied • {towerOccupancySummary.totalPeopleCount} Members
               </span>
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            {/* Toggle Button for Tower & Floor Filters */}
+            {/* Toggle Button for Floor & Occupancy Filters (only in Tower & Floor Wise mode) */}
+            {viewMode === 'tower-floor-flat' && (
             <button
               type="button"
               onClick={() => setShowTowerFloorFilters(prev => !prev)}
@@ -812,10 +994,10 @@ export const ResidentDirectory = () => {
                 transition: 'all 0.15s ease',
                 boxShadow: showTowerFloorFilters ? '0 1px 3px rgba(37, 99, 235, 0.15)' : 'none'
               }}
-              title={showTowerFloorFilters ? 'Click to hide tower & floor filters' : 'Click to show tower & floor filters'}
+              title={showTowerFloorFilters ? 'Click to hide floor & occupancy filters' : 'Click to show floor & occupancy filters'}
             >
               <SlidersHorizontal size={14} style={{ color: showTowerFloorFilters ? '#2563EB' : 'var(--text-muted)' }} />
-              <span>{showTowerFloorFilters ? 'Hide Filters' : 'Tower & Floor Filters'}</span>
+              <span>{showTowerFloorFilters ? 'Hide Floor Filters' : 'Floor & Occupancy'}</span>
               <span style={{
                 fontSize: '0.6875rem',
                 backgroundColor: showTowerFloorFilters ? '#2563EB' : 'var(--bg-hover)',
@@ -824,7 +1006,7 @@ export const ResidentDirectory = () => {
                 borderRadius: '5px',
                 fontWeight: 700
               }}>
-                {selectedTower === 'All' ? 'All' : currentTowerObj.name}
+                {selectedFloor === 'All' ? 'All Floors' : `Floor ${selectedFloor}`}
               </span>
               <ChevronDown 
                 size={14} 
@@ -835,6 +1017,7 @@ export const ResidentDirectory = () => {
                 }} 
               />
             </button>
+            )}
 
             {/* Search bar */}
             <div style={{ position: 'relative', width: '280px' }}>
@@ -874,32 +1057,39 @@ export const ResidentDirectory = () => {
           </div>
         </div>
 
-        {/* Info in the red box: Only show when toggle button is clicked */}
-        {showTowerFloorFilters && (
-          <>
-            {/* Middle: Towers of Selected Complex (Golden Tower 1, Golden Tower 2, Golden Tower 3) - Same line side by side */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '14px', width: '100%' }}>
+        {/* Always-visible Single-Tower Selector Tabs (only 1 tower shown at a time; never all 3 together) */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '12px',
+          marginTop: '14px',
+          paddingTop: '14px',
+          borderTop: '1px solid var(--border-color)',
+          width: '100%'
+        }}>
           <span style={{ fontSize: '0.8125rem', fontWeight: 800, color: 'var(--text-secondary)', whiteSpace: 'nowrap', flexShrink: 0 }}>
             SELECT TOWER:
           </span>
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            gridTemplateColumns: `repeat(${Math.max(1, Math.min(3, currentComplexTowers.length))}, minmax(0, 1fr))`,
             gap: '10px',
             flex: 1,
             width: '100%'
           }}>
             {currentComplexTowers.map(tow => {
-              const isSelected = selectedTower === tow.code;
+              const isSelected = activeTowerCode === tow.code;
               const towOccupied = enrichedResidents.filter(r => r.towerKey === tow.code).length;
               const towFlats = Number(tow.totalFlatsCount || (tow.floors * tow.unitsPerFloor) || 0);
               const towVacant = Math.max(0, towFlats - towOccupied);
 
               return (
                 <button
+                  type="button"
                   key={tow.code}
                   onClick={() => {
-                    setSelectedTower(isSelected ? 'All' : tow.code);
+                    if (activeTowerCode === tow.code) return;
+                    setSelectedTower(tow.code);
                     setSelectedFloor('All');
                   }}
                   style={{
@@ -923,32 +1113,6 @@ export const ResidentDirectory = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
                     <Building2 size={16} style={{ color: tow.color, flexShrink: 0 }} />
                     <span style={{ fontWeight: 800, textOverflow: 'ellipsis', overflow: 'hidden' }}>{tow.name}</span>
-                    {tow.isPresident && (
-                      <span style={{
-                        fontSize: '0.625rem',
-                        backgroundColor: '#FEF3C7',
-                        color: '#B45309',
-                        padding: '1px 5px',
-                        borderRadius: '6px',
-                        fontWeight: 800,
-                        flexShrink: 0
-                      }}>
-                        👑 Sujana
-                      </span>
-                    )}
-                    {tow.isVP && (
-                      <span style={{
-                        fontSize: '0.625rem',
-                        backgroundColor: '#EFF6FF',
-                        color: '#1D4ED8',
-                        padding: '1px 5px',
-                        borderRadius: '6px',
-                        fontWeight: 800,
-                        flexShrink: 0
-                      }}>
-                        🛡️ Kavaya
-                      </span>
-                    )}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
                     <span style={{ 
@@ -978,98 +1142,169 @@ export const ResidentDirectory = () => {
           </div>
         </div>
 
-        {/* Floor Quick Filter Ladder */}
+        {/* Floor & Occupancy Filters: Only in Tower & Floor Wise mode when toggled */}
+        {viewMode === 'tower-floor-flat' && showTowerFloorFilters && (
+          <>
+
+        {/* Unified Scrollable Floor Dropdown + Unclipped Occupancy Filter (replaces duplicate select + 40-button overflow scroller) */}
         <div style={{ 
           display: 'flex', 
           alignItems: 'center', 
-          gap: '8px', 
+          flexWrap: 'wrap',
+          gap: '12px', 
           marginTop: '14px', 
           paddingTop: '14px', 
-          borderTop: '1px solid var(--border-color)',
-          overflowX: 'auto',
-          paddingBottom: '4px'
+          borderTop: '1px solid var(--border-color)'
         }}>
           <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-            FLOOR FILTER:
+            FLOOR &amp; OCCUPANCY:
           </span>
+
+          {/* Fixed-dimension scrollable Floor Dropdown */}
+          <div ref={floorMenuRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              onClick={() => setIsFloorMenuOpen((prev) => !prev)}
+              aria-expanded={isFloorMenuOpen}
+              aria-label="Filter by floor"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                minWidth: '185px',
+                height: '36px',
+                padding: '6px 12px',
+                borderRadius: '8px',
+                border: '1px solid var(--border-color)',
+                backgroundColor: 'var(--bg-elevated, var(--card-bg))',
+                color: 'var(--text-primary)',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <span>{selectedFloor === 'All' ? `All ${currentTowerObj.floors} Floors` : `Floor ${selectedFloor}`}</span>
+              <ChevronDown size={14} style={{ color: 'var(--text-muted)', transform: isFloorMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
+            </button>
+
+            {isFloorMenuOpen && (
+              <div style={{
+                position: 'absolute',
+                top: 'calc(100% + 4px)',
+                left: 0,
+                width: '215px',
+                maxHeight: '240px',
+                overflowY: 'auto',
+                backgroundColor: 'var(--card-bg, #FFFFFF)',
+                border: '1px solid var(--border-color)',
+                borderRadius: '8px',
+                boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                padding: '6px',
+                zIndex: 60
+              }}>
+                <button
+                  type="button"
+                  onClick={() => { setSelectedFloor('All'); setIsFloorMenuOpen(false); }}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '7px 10px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    backgroundColor: selectedFloor === 'All' ? 'rgba(37, 99, 235, 0.12)' : 'transparent',
+                    color: selectedFloor === 'All' ? '#1D4ED8' : 'var(--text-primary)',
+                    fontSize: '0.8125rem',
+                    fontWeight: selectedFloor === 'All' ? 700 : 500,
+                    cursor: 'pointer',
+                    textAlign: 'left'
+                  }}
+                >
+                  <span>All {currentTowerObj.floors} Floors</span>
+                  <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>Paginated</span>
+                </button>
+                {Array.from({ length: currentTowerObj.floors }, (_, i) => i + 1).map((fl) => {
+                  const isSel = selectedFloor === fl.toString();
+                  const occupiedOnFloor = enrichedResidents.filter(
+                    (r) => r.towerKey === currentTowerObj.code && Number(r.floor) === fl
+                  ).length;
+                  return (
+                    <button
+                      type="button"
+                      key={fl}
+                      onClick={() => { setSelectedFloor(fl.toString()); setIsFloorMenuOpen(false); }}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '6px 10px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        backgroundColor: isSel ? 'rgba(37, 99, 235, 0.12)' : 'transparent',
+                        color: isSel ? '#1D4ED8' : 'var(--text-primary)',
+                        fontSize: '0.8125rem',
+                        fontWeight: isSel ? 700 : 500,
+                        cursor: 'pointer',
+                        textAlign: 'left'
+                      }}
+                    >
+                      <span>Floor {fl}</span>
+                      {occupiedOnFloor > 0 && (
+                        <span style={{
+                          fontSize: '0.6875rem',
+                          fontWeight: 700,
+                          color: '#059669',
+                          backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                          padding: '1px 6px',
+                          borderRadius: '9999px'
+                        }}>
+                          {occupiedOnFloor} occ
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <select
-            value={selectedFloor}
-            onChange={(e) => setSelectedFloor(e.target.value)}
-            className="form-control"
-            style={{
-              width: 'auto',
-              minWidth: '140px',
-              height: '30px',
-              padding: '2px 8px',
-              fontSize: '0.75rem',
-              fontWeight: 600,
-              borderRadius: '6px'
-            }}
-          >
-            <option value="All">All {currentTowerObj.floors} Floors</option>
-            {Array.from({ length: currentTowerObj.floors }, (_, i) => i + 1).map(fl => (
-              <option key={fl} value={fl.toString()}>Floor {fl}</option>
-            ))}
-          </select>
-          <select
+            aria-label="Filter by flat occupancy"
             value={occupancyFilter}
             onChange={(e) => setOccupancyFilter(e.target.value)}
             className="form-control"
             style={{
               width: 'auto',
-              minWidth: '160px',
-              height: '30px',
-              padding: '2px 8px',
-              fontSize: '0.75rem',
+              minWidth: '260px',
+              height: '36px',
+              padding: '6px 32px 6px 12px',
+              fontSize: '0.8125rem',
               fontWeight: 600,
-              borderRadius: '6px'
+              borderRadius: '8px'
             }}
           >
-            <option value="All">All Flats (Occupied & Unoccupied)</option>
+            <option value="All">All Flats (Occupied &amp; Unoccupied)</option>
             <option value="Occupied">Occupied Flats Only</option>
-            <option value="Unoccupied">Unoccupied Flats Only</option>
+            <option value="Unoccupied">Unoccupied / Vacant Flats Only</option>
           </select>
-          <button
-            onClick={() => setSelectedFloor('All')}
-            className={`btn btn-xs ${selectedFloor === 'All' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ borderRadius: '6px', whiteSpace: 'nowrap' }}
-          >
-            All Floors
-          </button>
-          {Array.from({ length: currentTowerObj.floors }, (_, i) => i + 1).map(fl => {
-            const isSelected = selectedFloor === fl.toString() || selectedFloor === fl;
-            const resOnFloorCount = enrichedResidents.filter(r => (selectedTower === 'All' || r.towerKey === currentTowerObj.code) && Number(r.floor) === fl).length;
-            return (
-              <button
-                key={fl}
-                onClick={() => setSelectedFloor(fl.toString())}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: '6px',
-                  border: isSelected ? '1px solid var(--electric-blue)' : '1px solid var(--border-color)',
-                  backgroundColor: isSelected ? 'var(--electric-blue)' : 'var(--bg-hover)',
-                  color: isSelected ? '#FFFFFF' : 'var(--text-primary)',
-                  fontSize: '0.75rem',
-                  fontWeight: isSelected ? 700 : 500,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px'
-                }}
-              >
-                <span>Floor {fl}</span>
-                {resOnFloorCount > 0 && (
-                  <span style={{
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    backgroundColor: isSelected ? '#FFFFFF' : 'var(--success)'
-                  }} />
-                )}
-              </button>
-            );
-          })}
+
+          {(selectedFloor !== 'All' || occupancyFilter !== 'All') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedFloor('All');
+                setOccupancyFilter('All');
+              }}
+              className="btn btn-secondary btn-xs"
+              style={{ height: '36px', borderRadius: '8px', padding: '0 12px' }}
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
           </>
         )}
@@ -1083,7 +1318,37 @@ export const ResidentDirectory = () => {
               <Layers size={18} style={{ color: currentTowerObj.color }} />
               {currentTowerObj.name}
             </h2>
+
+            {/* Color Coding Status Legend */}
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '12px',
+              flexWrap: 'wrap',
+              padding: '6px 12px',
+              borderRadius: '8px',
+              backgroundColor: 'var(--card-bg)',
+              border: '1px solid var(--border-color)',
+              fontSize: '0.75rem',
+              fontWeight: 700
+            }}>
+              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Legend:</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#B45309' }}>
+                <span style={{ width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#F59E0B' }} />
+                Vacant / Unoccupied
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#4338CA' }}>
+                <span style={{ width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#4F46E5' }} />
+                Flat Owner
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#0F766E' }}>
+                <span style={{ width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#0D9488' }} />
+                Tenant
+              </span>
+            </div>
           </div>
+
+          {renderFloorPaginationBar('top')}
 
           {/* Search Result Banner (when active search) */}
           {searchTerm.trim() && (
@@ -1297,18 +1562,34 @@ export const ResidentDirectory = () => {
                       {floor.flats.map((flatItem, flatIdx) => {
                         const res = flatItem.resident;
                         const isOccupied = !!res;
+                        const isTenant = isOccupied && res.type === 'Tenant';
+                        const rowBg = !isOccupied
+                          ? 'rgba(245, 158, 11, 0.06)'
+                          : isTenant
+                            ? 'rgba(13, 148, 136, 0.05)'
+                            : 'rgba(79, 70, 229, 0.04)';
+                        const rowHoverBg = !isOccupied
+                          ? 'rgba(245, 158, 11, 0.13)'
+                          : isTenant
+                            ? 'rgba(13, 148, 136, 0.11)'
+                            : 'rgba(79, 70, 229, 0.09)';
+                        const rowLeftBorder = !isOccupied
+                          ? '4px solid #F59E0B'
+                          : isTenant
+                            ? '4px solid #0D9488'
+                            : '4px solid #4F46E5';
 
                         return (
                           <tr 
                             key={`${flatItem.towerKey || ''}-${flatItem.flatNo}-${res?.id || flatIdx}`}
                             style={{ 
                               borderBottom: '1px solid var(--border-color)',
-                              backgroundColor: isOccupied ? 'transparent' : 'rgba(245, 158, 11, 0.06)',
-                              borderLeft: isOccupied ? '4px solid #3B82F6' : '4px solid #F59E0B',
+                              backgroundColor: rowBg,
+                              borderLeft: rowLeftBorder,
                               transition: 'background-color 0.15s ease'
                             }}
-                            onMouseEnter={e => e.currentTarget.style.backgroundColor = isOccupied ? 'var(--bg-hover)' : 'rgba(245, 158, 11, 0.12)'}
-                            onMouseLeave={e => e.currentTarget.style.backgroundColor = isOccupied ? 'transparent' : 'rgba(245, 158, 11, 0.06)'}
+                            onMouseEnter={e => e.currentTarget.style.backgroundColor = rowHoverBg}
+                            onMouseLeave={e => e.currentTarget.style.backgroundColor = rowBg}
                           >
                             {/* Flat No */}
                             <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
@@ -1354,19 +1635,19 @@ export const ResidentDirectory = () => {
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '5px',
-                                  padding: '3px 8px',
+                                  padding: '3px 9px',
                                   borderRadius: '9999px',
                                   fontSize: '0.75rem',
                                   fontWeight: 700,
-                                  backgroundColor: res.type === 'Flat Owner' ? 'rgba(99, 102, 241, 0.12)' : 'rgba(34, 211, 238, 0.15)',
-                                  color: res.type === 'Flat Owner' ? '#4F46E5' : '#0891B2',
-                                  border: res.type === 'Flat Owner' ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid rgba(34, 211, 238, 0.3)'
+                                  backgroundColor: isTenant ? 'rgba(13, 148, 136, 0.14)' : 'rgba(79, 70, 229, 0.12)',
+                                  color: isTenant ? '#0F766E' : '#4338CA',
+                                  border: isTenant ? '1px solid rgba(13, 148, 136, 0.35)' : '1px solid rgba(79, 70, 229, 0.3)'
                                 }}>
                                   <span style={{
                                     width: '6px',
                                     height: '6px',
                                     borderRadius: '50%',
-                                    backgroundColor: res.type === 'Flat Owner' ? '#4F46E5' : '#0891B2'
+                                    backgroundColor: isTenant ? '#0D9488' : '#4F46E5'
                                   }} />
                                   {res.type}
                                 </span>
@@ -1375,16 +1656,16 @@ export const ResidentDirectory = () => {
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '5px',
-                                  padding: '3px 8px',
+                                  padding: '3px 9px',
                                   borderRadius: '9999px',
                                   fontSize: '0.75rem',
                                   fontWeight: 700,
-                                  backgroundColor: 'rgba(245, 158, 11, 0.15)',
-                                  color: '#F59E0B',
-                                  border: '1px solid rgba(245, 158, 11, 0.3)'
+                                  backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                                  color: '#B45309',
+                                  border: '1px solid rgba(245, 158, 11, 0.35)'
                                 }}>
                                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#F59E0B' }} />
-                                  Unoccupied
+                                  Vacant
                                 </span>
                               )}
                             </td>
@@ -1397,7 +1678,7 @@ export const ResidentDirectory = () => {
                                     width: '28px',
                                     height: '28px',
                                     borderRadius: '50%',
-                                    backgroundColor: res.designation?.includes('President') && !res.designation?.includes('Vice') ? '#F59E0B' : res.type === 'Flat Owner' ? '#6366F1' : '#0EA5E9',
+                                    backgroundColor: res.designation?.includes('President') && !res.designation?.includes('Vice') ? '#F59E0B' : isTenant ? '#0D9488' : '#4F46E5',
                                     color: '#FFFFFF',
                                     display: 'flex',
                                     alignItems: 'center',
@@ -1409,8 +1690,23 @@ export const ResidentDirectory = () => {
                                     {(res.name || 'R').split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase()}
                                   </div>
                                   <div>
-                                    <div style={{ fontWeight: 700, fontSize: '0.8125rem', color: 'var(--text-primary)' }}>
-                                      {res.name}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                      <span style={{ fontWeight: 700, fontSize: '0.8125rem', color: 'var(--text-primary)' }}>
+                                        {res.name}
+                                      </span>
+                                      {res.familyMembersCount > 0 && (
+                                        <span style={{
+                                          fontSize: '0.6875rem',
+                                          fontWeight: 700,
+                                          backgroundColor: 'rgba(37, 99, 235, 0.1)',
+                                          color: '#1D4ED8',
+                                          border: '1px solid rgba(37, 99, 235, 0.2)',
+                                          padding: '0 6px',
+                                          borderRadius: '9999px'
+                                        }}>
+                                          +{res.familyMembersCount} family
+                                        </span>
+                                      )}
                                     </div>
                                     {res.email && (
                                       <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>
@@ -1500,197 +1796,39 @@ export const ResidentDirectory = () => {
             ))}
 
           {/* Floor Pagination Controls (Every 3 Floors) */}
-          {totalFloorPages > 1 && (
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '12px',
-              backgroundColor: 'var(--card-bg)',
-              padding: '14px 20px',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.03)',
-              marginTop: '6px'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <span style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: 'var(--bg-hover)',
-                  color: 'var(--text-secondary)',
-                  padding: '5px 12px',
-                  borderRadius: '8px',
-                  fontSize: '0.8125rem',
-                  fontWeight: 600,
-                  border: '1px solid var(--border-color)'
-                }}>
-                  <span>Floors</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>
-                    {paginatedFloors[0]?.floorNumber}–{paginatedFloors[paginatedFloors.length - 1]?.floorNumber}
-                  </strong>
-                  <span style={{ color: 'var(--text-muted)' }}>/</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{visibleFloorsList.length}</strong>
-                </span>
-
-                <span style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: 'rgba(37, 99, 235, 0.15)',
-                  color: 'var(--electric-blue)',
-                  padding: '5px 12px',
-                  borderRadius: '8px',
-                  fontSize: '0.8125rem',
-                  fontWeight: 700,
-                  border: '1px solid rgba(37, 99, 235, 0.3)'
-                }}>
-                  <span>Page</span>
-                  <strong>{currentFloorPage} / {totalFloorPages}</strong>
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                {/* Previous Page Arrow */}
-                <button
-                  onClick={() => handlePageChange(Math.max(1, currentFloorPage - 1))}
-                  disabled={currentFloorPage === 1}
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '6px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-hover)',
-                    color: 'var(--text-primary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    opacity: currentFloorPage === 1 ? 0.35 : 1,
-                    cursor: currentFloorPage === 1 ? 'not-allowed' : 'pointer',
-                    transition: 'all 0.15s ease'
-                  }}
-                  title="Previous Page"
-                  aria-label="Previous Page"
-                >
-                  <ChevronLeft size={16} />
-                </button>
-
-                {/* Page number buttons */}
-                {Array.from({ length: totalFloorPages }, (_, i) => i + 1)
-                  .filter(page => {
-                    if (totalFloorPages <= 7) return true;
-                    if (page === 1 || page === totalFloorPages) return true;
-                    return Math.abs(page - currentFloorPage) <= 1;
-                  })
-                  .reduce((acc, page, idx, arr) => {
-                    if (idx > 0 && page - arr[idx - 1] > 1) {
-                      acc.push('ellipsis-' + page);
-                    }
-                    acc.push(page);
-                    return acc;
-                  }, [])
-                  .map((item) => {
-                    if (typeof item === 'string' && item.startsWith('ellipsis')) {
-                      return (
-                        <span key={item} style={{ padding: '0 4px', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
-                          …
-                        </span>
-                      );
-                    }
-                    const pageNum = item;
-                    const isCurrent = pageNum === currentFloorPage;
-                    return (
-                      <button
-                        key={pageNum}
-                        onClick={() => handlePageChange(pageNum)}
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '6px',
-                          border: isCurrent ? '1px solid var(--electric-blue)' : '1px solid var(--border-color)',
-                          backgroundColor: isCurrent ? 'var(--electric-blue)' : 'var(--bg-hover)',
-                          color: isCurrent ? '#FFFFFF' : 'var(--text-primary)',
-                          fontWeight: isCurrent ? 800 : 600,
-                          fontSize: '0.8125rem',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        {pageNum}
-                      </button>
-                    );
-                  })}
-
-                {/* Next Page Arrow */}
-                <button
-                  onClick={() => handlePageChange(Math.min(totalFloorPages, currentFloorPage + 1))}
-                  disabled={currentFloorPage === totalFloorPages}
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '6px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-hover)',
-                    color: 'var(--text-primary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    opacity: currentFloorPage === totalFloorPages ? 0.35 : 1,
-                    cursor: currentFloorPage === totalFloorPages ? 'not-allowed' : 'pointer',
-                    transition: 'all 0.15s ease'
-                  }}
-                  title="Next Page"
-                  aria-label="Next Page"
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
-          )}
+          {renderFloorPaginationBar('bottom')}
         </div>
       )}
 
       {/* VIEW MODE 2: COMPLETE DIRECTORY TABLE LIST */}
       {viewMode === 'list' && (
         <div className="glass-card" ref={listTableRef}>
-          {/* Controls */}
+          {/* Controls (Apartment already selected in unified top bar) */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <select 
+                aria-label="Filter by resident type"
                 className="form-control"
                 value={typeFilter}
                 onChange={e => setTypeFilter(e.target.value)}
-                style={{ width: 'auto' }}
+                style={{ width: 'auto', minWidth: '185px', height: '36px', padding: '6px 32px 6px 12px' }}
               >
                 <option value="All">All Resident Types</option>
                 <option value="Flat Owner">Flat Owners Only</option>
                 <option value="Tenant">Tenants Only</option>
               </select>
 
-              <select 
-                className="form-control"
-                value={selectedComplex}
-                onChange={e => setSelectedComplex(e.target.value)}
-                style={{ width: 'auto' }}
-              >
-                <option value="All">All Apartments</option>
-                {apartments.map(a => (
-                  <option key={a.id} value={a.name}>{a.name}</option>
-                ))}
-              </select>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-                <span>Per Page:</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                <span style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>Per Page:</span>
                 <select
+                  aria-label="Rows per page"
                   className="form-control"
                   value={itemsPerPage}
                   onChange={e => {
                     setItemsPerPage(Number(e.target.value));
                     setListPage(1);
                   }}
-                  style={{ width: 'auto', padding: '4px 8px', height: '32px' }}
+                  style={{ width: 'auto', minWidth: '78px', padding: '4px 30px 4px 12px', height: '36px', fontWeight: 600 }}
                 >
                   <option value={10}>10</option>
                   <option value={25}>25</option>
@@ -1977,10 +2115,12 @@ export const ResidentDirectory = () => {
                       <label style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', fontWeight: 600, display: 'block', marginBottom: '2px' }}>Phone Number</label>
                       <input
                         type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
                         className="form-control"
                         value={editForm.phone}
-                        onChange={e => setEditForm({ ...editForm, phone: e.target.value })}
-                        placeholder="+91..."
+                        onChange={e => setEditForm({ ...editForm, phone: sanitizePhone10(e.target.value) })}
+                        placeholder="10-digit phone number"
                         style={{
                           fontWeight: 700,
                           fontSize: '0.875rem',

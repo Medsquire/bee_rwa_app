@@ -301,10 +301,23 @@ export const rwaApi = {
   },
 
   // ── Service Requests (complaints) ─────────────────────────────────────────
-  async getServiceRequests(page = 1, limit = 100) {
-    const payload = await restFetch(`/api/v1/service-requests?page=${page}&limit=${limit}`);
-    const data = payload?.data ?? payload ?? {};
-    return Array.isArray(data) ? data : (data.items || data.requests || []);
+  async getServiceRequests(page = 1, limit = 10) {
+    const fetchPage = async (p) => {
+      const payload = await restFetch(`/api/v1/service-requests?page=${p}&limit=${limit}`);
+      const data = payload?.data ?? payload ?? {};
+      const items = Array.isArray(data) ? data : (data.items || data.requests || []);
+      const pagination = payload?.meta?.pagination || data?.pagination || null;
+      return { items, pagination };
+    };
+    const first = await fetchPage(page);
+    const totalPages = Math.min(Number(first.pagination?.totalPages || 1), 20);
+    if (!first.pagination?.hasNext || totalPages <= page) {
+      return first.items;
+    }
+    const restPages = await Promise.all(
+      Array.from({ length: totalPages - page }, (_, idx) => fetchPage(page + idx + 1))
+    );
+    return [first.items, ...restPages.map((r) => r.items)].flat();
   },
 
   async getServiceRequestById(id) {
@@ -387,10 +400,22 @@ export const rwaApi = {
   },
 
   async getMaintenanceRequests(params = {}) {
-    const q = new URLSearchParams({ page: '1', pageSize: '100', ...params }).toString();
-    const payload = await webFetch(`/api/Maintenance?${q}`, { auth: false });
-    const data = payload?.data ?? payload ?? {};
-    return Array.isArray(data) ? data : (data.items || []);
+    const page = Number(params.page || 1);
+    const pageSize = Number(params.pageSize || 10);
+    const fetchPage = async (p) => {
+      const q = new URLSearchParams({ ...params, page: String(p), pageSize: String(pageSize) }).toString();
+      const payload = await webFetch(`/api/Maintenance?${q}`, { auth: false });
+      const data = payload?.data ?? payload ?? {};
+      const items = Array.isArray(data) ? data : (data.items || []);
+      const totalPages = Math.min(Number(data?.totalPages || 1), 20);
+      return { items, totalPages };
+    };
+    const first = await fetchPage(page);
+    if (first.totalPages <= page) return first.items;
+    const restPages = await Promise.all(
+      Array.from({ length: first.totalPages - page }, (_, idx) => fetchPage(page + idx + 1))
+    );
+    return [first.items, ...restPages.map((r) => r.items)].flat();
   },
 
   async updateMaintenanceStatus(id, status) {
@@ -498,15 +523,28 @@ export const rwaApi = {
     return payload?.data ?? payload;
   },
 
-  async getAnnouncements(propertyId) {
-    const q = propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : '';
-    const payload = await webFetch(`/api/Community/announcements${q}`);
+  async getAnnouncements(propertyId, { includeUnpublished = false } = {}) {
+    const params = new URLSearchParams();
+    if (propertyId) params.set('propertyId', propertyId);
+    if (includeUnpublished) params.set('includeUnpublished', 'true');
+    const q = params.toString();
+    const payload = await webFetch(`/api/Community/announcements${q ? `?${q}` : ''}`);
     const data = payload?.data ?? payload ?? [];
     return Array.isArray(data) ? data : [];
   },
 
   async createAnnouncement(body) {
     const payload = await webFetch('/api/Community/announcements', { method: 'POST', body });
+    return payload?.data ?? payload;
+  },
+
+  async updateAnnouncement(id, body) {
+    const payload = await webFetch(`/api/Community/announcements/${encodeURIComponent(id)}`, { method: 'PUT', body });
+    return payload?.data ?? payload;
+  },
+
+  async publishAnnouncementNow(id) {
+    const payload = await webFetch(`/api/Community/announcements/${encodeURIComponent(id)}/publish`, { method: 'POST' });
     return payload?.data ?? payload;
   },
 

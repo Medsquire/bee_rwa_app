@@ -2,6 +2,12 @@ import React, { useState, useMemo } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ServiceCategoriesDropdown, getCategoryVisual } from '../components/ServiceCategoriesDropdown';
 import {
+  getAgencyStatus,
+  isContractedRwaAgency,
+  formatCountLabel,
+  formatAgencyPhone
+} from '../utils/agencyHelpers';
+import {
   ShieldCheck,
   Search,
   Building2,
@@ -24,17 +30,9 @@ const getServiceCategory = (service) => {
   return String(service?.category || service?.Category || '').trim();
 };
 
-const getAgencyStatus = (agency) => {
-  const raw = String(agency?.agreementStatus || agency?.status || '').trim();
-  if (!raw) return 'Inactive';
-  const lc = raw.toLowerCase();
-  if (lc === 'active' || lc === 'approved' || lc === 'registration approved') return 'Active';
-  return raw;
-};
-
 const getAgencyEmployeeCount = (agency) => (
   Array.isArray(agency?.personnel) && agency.personnel.length > 0
-    ? agency.personnel.length
+    ? agency.personnel.filter((p) => String(p?.name || '').trim().length > 0).length
     : Number(agency?.totalPersonnel || agency?.employeeCount || 0)
 );
 
@@ -73,37 +71,42 @@ export const AgencyManagement = () => {
   const [modalTab, setModalTab] = useState('services'); // 'services' | 'team' | 'apartments'
   const [modalServiceSearch, setModalServiceSearch] = useState('');
 
+  const contractedAgencies = useMemo(
+    () => (agencies || []).filter(isContractedRwaAgency),
+    [agencies]
+  );
+
   // Live SQL categories only: combine Config.ServiceCategories + active Agency.Services categories
   const liveSqlCategories = useMemo(() => {
-    const fromServices = agencies.flatMap((a) =>
+    const fromServices = contractedAgencies.flatMap((a) =>
       Array.isArray(a.services) ? a.services.map(getServiceCategory) : []
     );
     const merged = [...serviceCategories, ...fromServices]
       .map((c) => String(c || '').trim())
       .filter(Boolean);
     return [...new Set(merged)];
-  }, [agencies, serviceCategories]);
+  }, [contractedAgencies, serviceCategories]);
 
   // Top KPI totals computed from live SQL fields
-  const totalAgenciesCount = agencies.length;
-  const activeAgenciesCount = agencies.filter((a) => getAgencyStatus(a) === 'Active').length;
-  const inactiveAgenciesCount = agencies.filter((a) => getAgencyStatus(a) !== 'Active').length;
-  const totalServiceCount = agencies.reduce(
+  const totalAgenciesCount = contractedAgencies.length;
+  const activeAgenciesCount = contractedAgencies.filter((a) => getAgencyStatus(a) === 'Active').length;
+  const inactiveAgenciesCount = contractedAgencies.filter((a) => getAgencyStatus(a) !== 'Active').length;
+  const totalServiceCount = contractedAgencies.reduce(
     (sum, a) => sum + (Array.isArray(a.services) && a.services.length > 0 ? a.services.length : Number(a.totalServices || 0)),
     0
   );
-  const totalEmployeeCount = agencies.reduce(
+  const totalEmployeeCount = contractedAgencies.reduce(
     (sum, a) => sum + getAgencyEmployeeCount(a),
     0
   );
-  const totalCompanyEmployeeCount = agencies.reduce(
+  const totalCompanyEmployeeCount = contractedAgencies.reduce(
     (sum, a) => sum + getAgencyTotalEmployeeCount(a),
     0
   );
 
   const filteredAgencies = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    return agencies.filter((agy) => {
+    return contractedAgencies.filter((agy) => {
       const status = getAgencyStatus(agy);
       const cats = getAgencyCategories(agy);
       const leadName = agy.contactPerson || [agy.agent?.firstName, agy.agent?.lastName].filter(Boolean).join(' ') || '';
@@ -132,7 +135,7 @@ export const AgencyManagement = () => {
 
       return matchesSearch && matchesCategory && matchesStatus;
     });
-  }, [agencies, searchTerm, selectedCategories, statusFilter]);
+  }, [contractedAgencies, searchTerm, selectedCategories, statusFilter]);
 
   const openAgencyModal = (agency, initialTab = 'services') => {
     setSelectedAgencyModal(agency);
@@ -198,7 +201,9 @@ export const AgencyManagement = () => {
       String(svc.description || '').toLowerCase().includes(q)
     );
   });
-  const modalPersonnel = Array.isArray(selectedAgencyModal?.personnel) ? selectedAgencyModal.personnel : [];
+  const modalPersonnel = Array.isArray(selectedAgencyModal?.personnel)
+    ? selectedAgencyModal.personnel.filter((p) => String(p?.name || '').trim().length > 0)
+    : [];
   const modalAssignments = Array.isArray(selectedAgencyModal?.propertyAssignments) ? selectedAgencyModal.propertyAssignments : [];
 
   return (
@@ -337,6 +342,9 @@ export const AgencyManagement = () => {
         <div style={{ position: 'relative', width: '250px', maxWidth: '100%' }}>
           <Search size={14} style={{ position: 'absolute', left: '10px', top: '9px', color: 'var(--text-muted)' }} />
           <input
+            id="agency-search-input"
+            name="agencySearch"
+            aria-label="Search agency, contact, or service"
             type="text"
             placeholder="Search agency, contact, service..."
             className="form-control"
@@ -565,7 +573,7 @@ export const AgencyManagement = () => {
                       }}
                     >
                       <Users size={13} />
-                      <span>{staffCount} Employees</span>
+                      <span>{formatCountLabel(staffCount, 'Employee')}</span>
                     </button>
 
                   
@@ -588,7 +596,7 @@ export const AgencyManagement = () => {
                       }}
                     >
                       <Wrench size={13} color="#0D9488" />
-                      <span>{serviceCount} Services</span>
+                      <span>{formatCountLabel(serviceCount, 'Service')}</span>
                     </button>
                   </div>
                 </div>
@@ -635,13 +643,13 @@ export const AgencyManagement = () => {
                       gap: '6px',
                       fontSize: '0.78rem',
                       fontWeight: 700,
-                      color: '#EF4444',
-                      borderColor: 'rgba(239, 68, 68, 0.3)',
-                      backgroundColor: 'rgba(239, 68, 68, 0.08)'
+                      color: 'var(--text-primary)',
+                      borderColor: 'var(--border-color)',
+                      backgroundColor: 'var(--card-bg)'
                     }}
                   >
-                    <AlertTriangle size={14} color="#EF4444" />
-                    <span>Services</span>
+                    <Wrench size={14} color="#0D9488" />
+                    <span>Service Requests</span>
                   </button>
                 </div>
               </div>
@@ -733,6 +741,8 @@ export const AgencyManagement = () => {
 
                 <button
                   type="button"
+                  aria-label="Close agency details modal"
+                  title="Close"
                   onClick={() => setSelectedAgencyModal(null)}
                   style={{
                     background: 'var(--bg-hover)',
@@ -817,6 +827,9 @@ export const AgencyManagement = () => {
                     <div style={{ position: 'relative' }}>
                       <Search size={13} style={{ position: 'absolute', left: '10px', top: '9px', color: 'var(--text-muted)' }} />
                       <input
+                        id="modal-service-filter"
+                        name="modalServiceFilter"
+                        aria-label="Filter agency services"
                         type="text"
                         className="form-control"
                         placeholder="Filter services..."
@@ -917,7 +930,7 @@ export const AgencyManagement = () => {
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                            <strong style={{ fontSize: '0.84rem' }}>{person.name || 'Field Specialist'}</strong>
+                            <strong style={{ fontSize: '0.84rem' }}>{person.name}</strong>
                             <span style={{ fontSize: '0.67rem', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', backgroundColor: 'rgba(22, 163, 74, 0.14)', color: '#16A34A' }}>
                               {person.status || 'Available'}
                             </span>
@@ -928,7 +941,7 @@ export const AgencyManagement = () => {
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '2px', fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                             {person.phone && (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                <Phone size={11} /> {person.phone}
+                                <Phone size={11} /> {formatAgencyPhone(person.phone)}
                               </span>
                             )}
                             {person.currentShift && (
@@ -1013,13 +1026,13 @@ export const AgencyManagement = () => {
                     gap: '6px',
                     fontSize: '0.78rem',
                     fontWeight: 700,
-                    color: '#EF4444',
-                    borderColor: 'rgba(239, 68, 68, 0.3)',
-                    backgroundColor: 'rgba(239, 68, 68, 0.08)'
+                    color: 'var(--text-primary)',
+                    borderColor: 'var(--border-color)',
+                    backgroundColor: 'var(--card-bg)'
                   }}
                 >
-                  <AlertTriangle size={14} color="#EF4444" />
-                  <span>Redirect to Services</span>
+                  <Wrench size={14} color="#0D9488" />
+                  <span>View Service Requests</span>
                 </button>
 
                 <button

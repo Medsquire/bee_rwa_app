@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { Modal, StatusPill, PriorityBadge, ApartmentBadge } from '../components/CommonUI';
 import { formatDateTime12h } from '../utils/dateFormat';
+import { getCategoryPlaceholderPhoto } from '../utils/categoryPhotos';
 import { 
   AlertTriangle, 
   Clock, 
@@ -36,27 +37,42 @@ import {
 } from 'lucide-react';
 
 export const SAMPLE_ISSUE_PHOTOS = {
-  'Lift & Elevator': 'https://images.unsplash.com/photo-1556912172-45b7abe8b7e1?auto=format&fit=crop&w=1200&q=80',
-  'Lift / Elevator': 'https://images.unsplash.com/photo-1556912172-45b7abe8b7e1?auto=format&fit=crop&w=1200&q=80',
-  'Water & Pump': 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=1200&q=80',
-  'Water Supply': 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=1200&q=80',
-  'Electrical': 'https://images.unsplash.com/photo-1544724569-5f546fd6f2b5?auto=format&fit=crop&w=1200&q=80',
-  'Electricity and Lighting': 'https://images.unsplash.com/photo-1544724569-5f546fd6f2b5?auto=format&fit=crop&w=1200&q=80',
-  'Plumbing': 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?auto=format&fit=crop&w=1200&q=80',
-  'Security': 'https://images.unsplash.com/photo-1557597774-9d273605dfa9?auto=format&fit=crop&w=1200&q=80',
-  'Housekeeping': 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1200&q=80',
-  'Cleanliness': 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1200&q=80',
-  'Parking': 'https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=1200&q=80',
-  'Civil & Structural': 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=1200&q=80',
-  'Fire Safety': 'https://images.unsplash.com/photo-1583306346647-79a022512f49?auto=format&fit=crop&w=1200&q=80',
-  'Internet & CCTV': 'https://images.unsplash.com/photo-1557597774-9d273605dfa9?auto=format&fit=crop&w=1200&q=80',
-  'Waste Management': 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=1200&q=80',
-  'Garden & Common Areas': 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=1200&q=80',
-  'Park and Garden': 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=1200&q=80',
-  'Gym Equipment': 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1200&q=80',
-  'Indoor Sports': 'https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?auto=format&fit=crop&w=1200&q=80',
-  'Function Hall': 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
-  'Other': 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=1200&q=80'
+  'Lift & Elevator': getCategoryPlaceholderPhoto('Lift & Elevator'),
+  'Lift / Elevator': getCategoryPlaceholderPhoto('Lift / Elevator'),
+  'Lift / Elevator Maintenance': getCategoryPlaceholderPhoto('Lift / Elevator Maintenance'),
+  'Water & Pump': getCategoryPlaceholderPhoto('Water & Pump'),
+  'Water & Pump Maintenance': getCategoryPlaceholderPhoto('Water & Pump Maintenance'),
+  'Water Supply': getCategoryPlaceholderPhoto('Water Supply'),
+  'Electrical': getCategoryPlaceholderPhoto('Electrical'),
+  'Electrical Maintenance': getCategoryPlaceholderPhoto('Electrical Maintenance'),
+  'Electricity and Lighting': getCategoryPlaceholderPhoto('Electricity and Lighting'),
+  'Street Lights': getCategoryPlaceholderPhoto('Street Lights'),
+  'Plumbing': getCategoryPlaceholderPhoto('Plumbing'),
+  'Security': getCategoryPlaceholderPhoto('Security'),
+  'Security & CCTV': getCategoryPlaceholderPhoto('Security & CCTV'),
+  'Security Services': getCategoryPlaceholderPhoto('Security Services'),
+  'Housekeeping': getCategoryPlaceholderPhoto('Housekeeping'),
+  'Housekeeping and Cleaning': getCategoryPlaceholderPhoto('Housekeeping and Cleaning'),
+  'Common Area Cleaning': getCategoryPlaceholderPhoto('Common Area Cleaning'),
+  'Cleanliness': getCategoryPlaceholderPhoto('Cleanliness'),
+  'Parking': getCategoryPlaceholderPhoto('Parking'),
+  'Parking Management': getCategoryPlaceholderPhoto('Parking Management'),
+  'Civil & Structural': getCategoryPlaceholderPhoto('Civil & Structural'),
+  'Fire Safety': getCategoryPlaceholderPhoto('Fire Safety'),
+  'Fire Safety Systems': getCategoryPlaceholderPhoto('Fire Safety Systems'),
+  'Generator / DG Set': getCategoryPlaceholderPhoto('Generator / DG Set'),
+  'DG Set / Generator Maintenance': getCategoryPlaceholderPhoto('DG Set / Generator Maintenance'),
+  'Internet & CCTV': getCategoryPlaceholderPhoto('Internet & CCTV'),
+  'Waste Management': getCategoryPlaceholderPhoto('Waste Management'),
+  'Garden & Common Areas': getCategoryPlaceholderPhoto('Garden & Common Areas'),
+  'Garden & Landscaping': getCategoryPlaceholderPhoto('Garden & Landscaping'),
+  'Park and Garden': getCategoryPlaceholderPhoto('Park and Garden'),
+  'Gym Equipment': getCategoryPlaceholderPhoto('Gym Equipment'),
+  'Gym & Clubhouse Maintenance': getCategoryPlaceholderPhoto('Gym & Clubhouse Maintenance'),
+  'Swimming Pool Maintenance': getCategoryPlaceholderPhoto('Swimming Pool Maintenance'),
+  'Indoor Sports': getCategoryPlaceholderPhoto('Indoor Sports'),
+  'Function Hall': getCategoryPlaceholderPhoto('Function Hall'),
+  'Other': getCategoryPlaceholderPhoto('Other')
 };
 
 // 1. Canonical Service Categories
@@ -547,7 +563,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
   const [timelineNote, setTimelineNote] = useState('');
 
   // Photo & Zoom State
-  const defaultPhoto = complaint.photoUrl || SAMPLE_ISSUE_PHOTOS[category] || SAMPLE_ISSUE_PHOTOS['Lift & Elevator'];
+  const defaultPhoto = complaint.photoUrl || SAMPLE_ISSUE_PHOTOS[category] || getCategoryPlaceholderPhoto(category);
   const [currentPhoto, setCurrentPhoto] = useState(defaultPhoto);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
@@ -562,6 +578,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
 
   const isRejected = selectedStatus === 'Rejected' || String(complaint.status || '').trim().toLowerCase() === 'rejected';
   const isApproved = !isRejected && (isApprovedLocally || isComplaintApproved(complaint) || selectedStatus === 'Approved');
+  const isLocked = isApproved || isRejected;
   const reporterUnitInfo = [
     complaint.flatNumber ? `flat ${complaint.flatNumber}` : '',
     complaint.tower,
@@ -581,8 +598,8 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
 
   // Update photo when category changes if user hasn't uploaded custom photo
   useEffect(() => {
-    if (!complaint.photoUrl && SAMPLE_ISSUE_PHOTOS[category]) {
-      setCurrentPhoto(SAMPLE_ISSUE_PHOTOS[category]);
+    if (!complaint.photoUrl) {
+      setCurrentPhoto(SAMPLE_ISSUE_PHOTOS[category] || getCategoryPlaceholderPhoto(category));
     }
   }, [category, complaint.photoUrl]);
 
@@ -846,32 +863,6 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669' }} />
                 </div>
               )}
-
-              {/* Audit Button */}
-              {!isRejected && (
-                <button
-                  type="button"
-                  onClick={() => setIsAuditModalOpen(true)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 14px',
-                    borderRadius: '6px',
-                    fontSize: '0.8125rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    backgroundColor: 'var(--card-bg)',
-                    color: 'var(--text-primary)',
-                    border: '1px solid var(--border-color)',
-                    transition: 'all 0.15s ease'
-                  }}
-                  title="Check full audit log and history"
-                >
-                  <History size={14} style={{ color: 'var(--electric-blue)' }} />
-                  <span>Audit ({complaint.history?.length || 0})</span>
-                </button>
-              )}
             </div>
 
             {/* Complaint Tracking Button */}
@@ -945,7 +936,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   <span>Click to Zoom</span>
                 </button>
 
-                {!isApproved ? (
+                {!isLocked ? (
                   <label
                     className="btn btn-secondary btn-sm"
                     style={{
@@ -982,7 +973,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                       color: '#64748B',
                       fontWeight: 600
                     }}
-                    title="Photo cannot be changed after dispatch"
+                    title={isRejected ? 'Photo locked on rejected requests' : 'Photo cannot be changed after dispatch'}
                   >
                     <Lock size={11} />
                     <span>Photo Locked</span>
@@ -1007,6 +998,10 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               <img 
                 src={currentPhoto} 
                 alt={complaint.title}
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = getCategoryPlaceholderPhoto(category);
+                }}
                 style={{
                   width: '100%',
                   height: '100%',
@@ -1149,7 +1144,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   3. Location Selection & Asset Mapping
                 </h5>
               </div>
-              {isApproved && (
+              {isLocked && (
                 <span style={{ fontSize: '0.72rem', color: '#64748B', display: 'flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
                   <Lock size={11} /> Locked
                 </span>
@@ -1165,8 +1160,8 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 </label>
                 <button
                   type="button"
-                  disabled={isApproved}
-                  onClick={() => !isApproved && setIsPlaceDropdownOpen(prev => !prev)}
+                  disabled={isLocked}
+                  onClick={() => !isLocked && setIsPlaceDropdownOpen(prev => !prev)}
                   className="form-control"
                   style={{
                     height: '36px',
@@ -1174,18 +1169,18 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    backgroundColor: isApproved ? 'var(--bg-hover, #F8FAFC)' : 'var(--bg-input, #FFFFFF)',
-                    cursor: isApproved ? 'not-allowed' : 'pointer',
+                    backgroundColor: isLocked ? 'var(--bg-hover, #F8FAFC)' : 'var(--bg-input, #FFFFFF)',
+                    cursor: isLocked ? 'not-allowed' : 'pointer',
                     textAlign: 'left',
                     borderRadius: '6px',
                     borderColor: isPlaceDropdownOpen ? 'var(--electric-blue)' : undefined,
-                    opacity: isApproved ? 0.9 : 1
+                    opacity: isLocked ? 0.9 : 1
                   }}
                 >
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {placeName}
                   </span>
-                  {!isApproved ? (
+                  {!isLocked ? (
                     <ChevronDown size={14} style={{ color: '#64748B', flexShrink: 0, transform: isPlaceDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
                   ) : (
                     <Lock size={12} style={{ color: '#94A3B8', flexShrink: 0 }} />
@@ -1193,7 +1188,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 </button>
 
                 {/* Searchable dropdown menu */}
-                {isPlaceDropdownOpen && !isApproved && (
+                {isPlaceDropdownOpen && !isLocked && (
                   <div style={{
                     position: 'absolute',
                     top: '100%',
@@ -1259,14 +1254,15 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   <select
                     className="form-control"
                     value={floor}
-                    disabled={isApproved}
+                    disabled={isLocked}
                     onChange={e => setFloor(e.target.value)}
                     style={{
                       height: '36px',
                       fontSize: '0.8125rem',
                       borderRadius: '6px',
-                      backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                      cursor: isApproved ? 'not-allowed' : undefined
+                      backgroundColor: isLocked ? 'var(--bg-hover, #F8FAFC)' : undefined,
+                      cursor: isLocked ? 'not-allowed' : undefined,
+                      opacity: isLocked ? 0.9 : 1
                     }}
                   >
                     <option value="">-- Select Floor --</option>
@@ -1277,8 +1273,34 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 </div>
               )}
 
-      
-             
+              {/* Field 3: Exact Location / Asset */}
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  Field 3: Exact Location / Asset
+                </label>
+                <select
+                  className="form-control"
+                  value={asset}
+                  disabled={isLocked}
+                  onChange={e => {
+                    const nextVal = e.target.value;
+                    setAsset(nextVal);
+                    if (nextVal !== 'Other') setCustomAsset('');
+                  }}
+                  style={{
+                    height: '36px',
+                    fontSize: '0.8125rem',
+                    borderRadius: '6px',
+                    backgroundColor: isLocked ? 'var(--bg-hover, #F8FAFC)' : undefined,
+                    cursor: isLocked ? 'not-allowed' : undefined,
+                    opacity: isLocked ? 0.9 : 1
+                  }}
+                >
+                  {relevantAssets.map(a => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Custom Place Input if 'Other' selected */}
@@ -1292,14 +1314,14 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   className="form-control"
                   placeholder="Enter custom place name (e.g. Tennis Court Pavilion, Gate 2 Guardhouse)..."
                   value={customPlaceName}
-                  disabled={isApproved}
-                  readOnly={isApproved}
+                  disabled={isLocked}
+                  readOnly={isLocked}
                   onChange={e => setCustomPlaceName(e.target.value)}
                   style={{
                     height: '36px',
                     fontSize: '0.8125rem',
-                    backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                    cursor: isApproved ? 'not-allowed' : undefined
+                    backgroundColor: isLocked ? 'var(--bg-hover, #F8FAFC)' : undefined,
+                    cursor: isLocked ? 'not-allowed' : undefined
                   }}
                 />
               </div>
@@ -1316,14 +1338,14 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                   className="form-control"
                   placeholder="Specify exact asset or fixture (e.g. Passenger Lift #2, Motor #1)..."
                   value={customAsset}
-                  disabled={isApproved}
-                  readOnly={isApproved}
+                  disabled={isLocked}
+                  readOnly={isLocked}
                   onChange={e => setCustomAsset(e.target.value)}
                   style={{
                     height: '36px',
                     fontSize: '0.8125rem',
-                    backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                    cursor: isApproved ? 'not-allowed' : undefined
+                    backgroundColor: isLocked ? 'var(--bg-hover, #F8FAFC)' : undefined,
+                    cursor: isLocked ? 'not-allowed' : undefined
                   }}
                 />
               </div>
@@ -1336,17 +1358,23 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               </label>
               <textarea
                 className="form-control"
-                rows={2}
+                rows={3}
                 placeholder="Enter a nearby landmark or additional location details."
                 value={additionalLocation}
-                disabled={isApproved}
-                readOnly={isApproved}
+                disabled={isLocked}
+                readOnly={isLocked}
                 onChange={e => setAdditionalLocation(e.target.value)}
                 style={{
+                  width: '100%',
+                  minHeight: '68px',
+                  height: 'auto',
+                  padding: '8px 12px',
+                  lineHeight: 1.5,
+                  boxSizing: 'border-box',
                   fontSize: '0.8125rem',
-                  resize: isApproved ? 'none' : 'vertical',
-                  backgroundColor: isApproved ? '#F8FAFC' : undefined,
-                  cursor: isApproved ? 'not-allowed' : undefined
+                  resize: isLocked ? 'none' : 'vertical',
+                  backgroundColor: isLocked ? 'var(--bg-hover, #F8FAFC)' : undefined,
+                  cursor: isLocked ? 'not-allowed' : undefined
                 }}
               />
             </div>

@@ -3,6 +3,8 @@ import { useRwa } from '../context/RwaContext';
 import { Modal } from '../components/CommonUI';
 import rwaApi, { resolveMediaUrl } from '../services/rwaApi';
 import { formatDateTime12h } from '../utils/dateFormat';
+import { sanitizePhone10, normalizeStoredPhone10, isValidPhone10 } from '../utils/phoneUtils';
+import { doesTowerLabelMatch } from '../utils/propertyHierarchy';
 import {
   Phone,
   Mail,
@@ -303,6 +305,9 @@ export const UsersDirectory = () => {
   const {
     councilUsers = [],
     apartments = [],
+    assignedTowers = [],
+    isTowerRestricted = false,
+    propertyBlocksMap = {},
     selectedApartment,
     currentUser,
     currentRoleKey,
@@ -347,6 +352,8 @@ export const UsersDirectory = () => {
     email: '',
     image: '',
     tower: 'Golden Apartment',
+    blockId: '',
+    blockName: '',
     flat: 'T1-101',
     term: '2026 - 2028'
   });
@@ -356,22 +363,46 @@ export const UsersDirectory = () => {
     return names.length > 0 ? names : ['Golden Apartment', 'Silver Apartment', 'Platinum Apartment'];
   }, [apartments]);
 
-  // Base filtered users by apartment & search
+  const activeAptTab = useMemo(() => {
+    if (isTowerRestricted && apartmentTabs.length > 0) {
+      return apartmentTabs.includes(selectedAptTab) ? selectedAptTab : apartmentTabs[0];
+    }
+    return selectedAptTab;
+  }, [isTowerRestricted, apartmentTabs, selectedAptTab]);
+
+  const activeAptBlocks = useMemo(() => {
+    const aptObj = apartments.find((a) => a.name === activeAptTab) || apartments[0];
+    const propId = String(aptObj?.id || '');
+    const blocks = propId ? (propertyBlocksMap[propId] || []) : [];
+    if (!isTowerRestricted) return blocks;
+    return blocks.filter((b) =>
+      assignedTowers.some((a) => (a.blockId && String(a.blockId) === String(b.id)) || doesTowerLabelMatch(b.name, a.blockName))
+    );
+  }, [apartments, activeAptTab, propertyBlocksMap, isTowerRestricted, assignedTowers]);
+
+  // Base filtered users by apartment, assigned tower scope, & search
   const baseFilteredUsers = useMemo(() => {
     return [...councilUsers]
       .filter((u) => {
-        const matchesApt = selectedAptTab === 'All' || !u.tower || u.tower === selectedAptTab;
+        const matchesApt = activeAptTab === 'All' || !u.tower || u.tower === activeAptTab;
+        const memberBlock = u.assignedBlockName || u.blockName || u.assignedBlockId || u.blockId || '';
+        const matchesTowerScope = !isTowerRestricted || assignedTowers.some(
+          (a) =>
+            (a.blockId && u.blockId && String(a.blockId) === String(u.blockId)) ||
+            doesTowerLabelMatch(memberBlock, a.blockName)
+        );
         const term = searchTerm.toLowerCase();
         const matchesSearch =
           !searchTerm ||
           (u.name || '').toLowerCase().includes(term) ||
           (u.role || '').toLowerCase().includes(term) ||
           (u.phone || '').toLowerCase().includes(term) ||
-          (u.email || '').toLowerCase().includes(term);
-        return matchesApt && matchesSearch;
+          (u.email || '').toLowerCase().includes(term) ||
+          memberBlock.toLowerCase().includes(term);
+        return matchesApt && matchesTowerScope && matchesSearch;
       })
       .sort((a, b) => getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role));
-  }, [councilUsers, selectedAptTab, searchTerm]);
+  }, [councilUsers, activeAptTab, isTowerRestricted, assignedTowers, searchTerm]);
 
   const activeCount = useMemo(
     () => baseFilteredUsers.filter((u) => String(u.status || 'Active').toLowerCase() !== 'inactive').length,
@@ -444,15 +475,23 @@ export const UsersDirectory = () => {
       setAddError('Please fill out Name, Phone Number, and Email.');
       return;
     }
+    if (!isValidPhone10(newUser.phone)) {
+      setAddError('Please enter a valid 10-digit Phone Number.');
+      return;
+    }
 
     const finalImage = newUser.image.trim();
     setAddError('');
     setIsSaving(true);
 
     try {
+      const defaultTower = isTowerRestricted ? (assignedTowers[0]?.blockId || '') : '';
+      const defaultTowerName = isTowerRestricted ? (assignedTowers[0]?.blockName || '') : '';
       await addCouncilUser({
         ...newUser,
-        tower: selectedAptTab !== 'All' ? selectedAptTab : (newUser.tower || apartmentTabs[0] || 'Golden Apartment'),
+        tower: activeAptTab !== 'All' ? activeAptTab : (newUser.tower || apartmentTabs[0] || 'Golden Apartment'),
+        blockId: newUser.blockId || defaultTower,
+        blockName: newUser.blockName || defaultTowerName,
         image: finalImage
       });
 
@@ -463,7 +502,9 @@ export const UsersDirectory = () => {
         phone: '',
         email: '',
         image: '',
-        tower: selectedAptTab !== 'All' ? selectedAptTab : (apartmentTabs[0] || 'Golden Apartment'),
+        tower: activeAptTab !== 'All' ? activeAptTab : (apartmentTabs[0] || 'Golden Apartment'),
+        blockId: '',
+        blockName: '',
         flat: 'T1-101',
         term: '2026 - 2028'
       });
@@ -478,6 +519,10 @@ export const UsersDirectory = () => {
     e.preventDefault();
     if (!editingUser || isSaving || isImageUploading) return;
     setEditError('');
+    if (!isValidPhone10(editingUser.phone)) {
+      setEditError('Please enter a valid 10-digit Phone Number.');
+      return;
+    }
     setIsSaving(true);
     try {
       await updateCouncilUser(editingUser.id, editingUser);
@@ -591,6 +636,27 @@ export const UsersDirectory = () => {
           </div>
         )}
 
+        {/* Assigned Tower Scope Pill (if assigned to a specific tower) */}
+        {(user.assignedBlockName || user.blockName) && (
+          <div style={{
+            display: 'flex',
+            justifyContent: 'center',
+            margin: '2px 14px 6px'
+          }}>
+            <span style={{
+              fontSize: '0.6875rem',
+              fontWeight: 700,
+              backgroundColor: 'rgba(37, 99, 235, 0.1)',
+              color: '#1D4ED8',
+              border: '1px solid rgba(37, 99, 235, 0.25)',
+              padding: '2px 8px',
+              borderRadius: '9999px'
+            }}>
+              {user.assignedBlockName || user.blockName}
+            </span>
+          </div>
+        )}
+
         {/* Bottom Role Pill Button */}
         <div className="exact-tree-pill-container">
           <div
@@ -615,7 +681,7 @@ export const UsersDirectory = () => {
           <button
             onClick={() => {
               setEditError('');
-              setEditingUser(user);
+              setEditingUser({ ...user, phone: normalizeStoredPhone10(user.phone) });
             }}
             title="Edit member"
             style={{
@@ -683,18 +749,20 @@ export const UsersDirectory = () => {
               key={aptName}
               type="button"
               onClick={() => setSelectedAptTab(aptName)}
-              className={`btn btn-sm ${selectedAptTab === aptName ? 'btn-primary' : 'btn-secondary'}`}
+              className={`btn btn-sm ${activeAptTab === aptName ? 'btn-primary' : 'btn-secondary'}`}
             >
               {aptName}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => setSelectedAptTab('All')}
-            className={`btn btn-sm ${selectedAptTab === 'All' ? 'btn-primary' : 'btn-secondary'}`}
-          >
-            All Apartments
-          </button>
+          {!isTowerRestricted && apartmentTabs.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setSelectedAptTab('All')}
+              className={`btn btn-sm ${activeAptTab === 'All' ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              All Apartments
+            </button>
+          )}
         </div>
 
         {/* Active (Current RWA) / Inactive (Ex-RWA) Toggle Button */}
@@ -914,7 +982,7 @@ export const UsersDirectory = () => {
           setAddError('');
           setIsAddModalOpen(false);
         }}
-        title="Add Council Member"
+        title="Add RWA Member"
       >
         <form onSubmit={handleAddSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
@@ -945,15 +1013,41 @@ export const UsersDirectory = () => {
             </select>
           </div>
 
+          <div>
+            <label className="form-label" style={{ fontWeight: 600 }}>Assigned Tower Scope</label>
+            <select
+              className="form-control"
+              value={newUser.blockId || (isTowerRestricted ? (assignedTowers[0]?.blockId || '') : '')}
+              onChange={(e) => {
+                const blkId = e.target.value;
+                const matched = activeAptBlocks.find((b) => String(b.id) === String(blkId));
+                setNewUser({
+                  ...newUser,
+                  blockId: blkId,
+                  blockName: matched?.name || ''
+                });
+              }}
+            >
+              {!isTowerRestricted && <option value="">All Towers (Apartment-Wide Access)</option>}
+              {activeAptBlocks.map((b) => (
+                <option key={b.id || b.name} value={String(b.id || '')}>
+                  {b.name} Only
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div>
               <label className="form-label" style={{ fontWeight: 600 }}>Phone Number <span className="required">*</span></label>
               <input
-                type="text"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
                 className="form-control"
-                placeholder="+91 98765 00000"
+                placeholder="10-digit mobile number"
                 value={newUser.phone}
-                onChange={(e) => setNewUser({ ...newUser, phone: e.target.value })}
+                onChange={(e) => setNewUser({ ...newUser, phone: sanitizePhone10(e.target.value) })}
                 required
               />
             </div>
@@ -1072,11 +1166,43 @@ export const UsersDirectory = () => {
               </select>
             </div>
 
+            <div>
+              <label className="form-label" style={{ fontWeight: 600 }}>Assigned Tower Scope</label>
+              <select
+                className="form-control"
+                value={editingUser.blockId || ''}
+                disabled={isEditingInactive}
+                style={lockedFieldStyle}
+                onChange={(e) => {
+                  if (isEditingInactive) return;
+                  const blkId = e.target.value;
+                  const matched = activeAptBlocks.find((b) => String(b.id) === String(blkId));
+                  setEditError('');
+                  setEditingUser({
+                    ...editingUser,
+                    blockId: blkId,
+                    blockName: matched?.name || '',
+                    assignedBlockId: blkId,
+                    assignedBlockName: matched?.name || ''
+                  });
+                }}
+              >
+                {!isTowerRestricted && <option value="">All Towers (Apartment-Wide Access)</option>}
+                {activeAptBlocks.map((b) => (
+                  <option key={b.id || b.name} value={String(b.id || '')}>
+                    {b.name} Only
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <label className="form-label" style={{ fontWeight: 600 }}>Phone Number <span className="required">*</span></label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
                   className="form-control"
                   value={editingUser.phone}
                   disabled={isEditingInactive}
@@ -1084,7 +1210,7 @@ export const UsersDirectory = () => {
                   style={lockedFieldStyle}
                   onChange={(e) => {
                     if (isEditingInactive) return;
-                    setEditingUser({ ...editingUser, phone: e.target.value });
+                    setEditingUser({ ...editingUser, phone: sanitizePhone10(e.target.value) });
                   }}
                   required
                 />

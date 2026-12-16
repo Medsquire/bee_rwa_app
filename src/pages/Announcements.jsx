@@ -39,6 +39,7 @@ export const Announcements = () => {
   const { 
     announcements, 
     publishAnnouncement, 
+    publishAnnouncementNow,
     deleteAnnouncement, 
     apartments, 
     selectedApartment, 
@@ -54,10 +55,18 @@ export const Announcements = () => {
   const todayDay = systemToday.getDate();
   const todayIsoDate = `${todayYear}-${String(todayMonth + 1).padStart(2, '0')}-${String(todayDay).padStart(2, '0')}`;
 
-  // 1. DEFAULT VIEW: Automatically select Today's date
+  // 1. DEFAULT VIEW: Show active notices in current month if present (null = full month)
   const [selectedYear, setSelectedYear] = useState(todayYear);
   const [selectedMonth, setSelectedMonth] = useState(todayMonth);
-  const [selectedDay, setSelectedDay] = useState(todayDay); // By default, select Today!
+  const [selectedDay, setSelectedDay] = useState(null);
+
+  const defaultApartmentScope = useMemo(() => {
+    const list = apartments || [];
+    const matched = list.find(
+      (a) => a.name === selectedApartment || String(a.id) === String(selectedApartment)
+    );
+    return matched?.name || list[0]?.name || 'Golden Apartment';
+  }, [apartments, selectedApartment]);
 
   // Compact Calendar Popover in Header State
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -72,6 +81,7 @@ export const Announcements = () => {
   // Modals state
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [activeNoticeModal, setActiveNoticeModal] = useState(null);
+  const [scheduleError, setScheduleError] = useState('');
 
   const isManagement = useMemo(() => {
     const role = String(currentUser?.role || currentUser?.roleKey || currentRoleKey || '').toLowerCase();
@@ -82,11 +92,14 @@ export const Announcements = () => {
   const [newAnn, setNewAnn] = useState({
     title: '',
     description: '',
-    category: 'Water Supply',
-    apartmentScope: 'All Apartments',
+    category: '',
+    customCategory: '',
+    apartmentScope: defaultApartmentScope,
     targetAudience: 'All Residents',
     priority: 'Normal',
+    status: 'Published',
     publishedDate: todayIsoDate,
+    scheduledTime: '09:00',
     pinned: false
   });
 
@@ -98,7 +111,8 @@ export const Announcements = () => {
     'Community Event',
     'RWA Meeting',
     'Finance Reminder',
-    'Security Notice'
+    'Security Notice',
+    'Other'
   ];
 
   const getCategoryShortLabel = (cat) => {
@@ -111,10 +125,11 @@ export const Announcements = () => {
       'RWA Meeting': 'Meetings',
       'Finance Reminder': 'Finance',
       'Security Notice': 'Security',
+      'Other': 'Other',
       'All Categories': 'All',
       'All': 'All'
     };
-    return map[cat] || cat.split(' ')[0] || cat;
+    return map[cat] || cat;
   };
 
   const getAudienceShortLabel = (aud) => {
@@ -334,40 +349,106 @@ export const Announcements = () => {
     setIsCalendarOpen(false);
   };
 
-  const handlePublish = (e) => {
-    e.preventDefault();
-    if (!newAnn.title.trim() || !newAnn.description.trim()) return;
+  const getStatusBadgeStyle = (status) => {
+    const s = String(status || 'Published').trim().toLowerCase();
+    if (s === 'scheduled') {
+      return { label: 'SCHEDULED', bg: 'rgba(124, 58, 237, 0.14)', color: '#7C3AED', border: 'rgba(124, 58, 237, 0.35)' };
+    }
+    if (s === 'draft') {
+      return { label: 'DRAFT', bg: 'rgba(100, 116, 139, 0.14)', color: '#64748B', border: 'rgba(100, 116, 139, 0.35)' };
+    }
+    return { label: 'PUBLISHED', bg: 'rgba(22, 163, 74, 0.12)', color: '#16A34A', border: 'rgba(22, 163, 74, 0.3)' };
+  };
 
-    publishAnnouncement({
+  const submitBroadcast = async (targetStatus = 'Published') => {
+    if (!newAnn.title.trim() || !newAnn.description.trim()) {
+      setScheduleError('Please enter Notice Title and Announcement Details.');
+      return;
+    }
+    if (!newAnn.category) {
+      setScheduleError('Please select a category.');
+      return;
+    }
+    if (newAnn.category === 'Other' && !String(newAnn.customCategory || '').trim()) {
+      setScheduleError('Please enter category details for Other.');
+      return;
+    }
+    setScheduleError('');
+
+    const resolvedCategory = newAnn.category === 'Other'
+      ? String(newAnn.customCategory || '').trim()
+      : newAnn.category;
+
+    let scheduledAtIso = null;
+
+    if (targetStatus === 'Scheduled') {
+      if (!newAnn.publishedDate) {
+        setScheduleError('Please select a future publication date to schedule this broadcast.');
+        return;
+      }
+      const scheduledDt = new Date(`${newAnn.publishedDate}T${newAnn.scheduledTime || '09:00'}:00`);
+      if (Number.isNaN(scheduledDt.getTime()) || scheduledDt.getTime() <= Date.now()) {
+        setScheduleError('Please choose a future publication date and time to schedule this broadcast.');
+        return;
+      }
+      scheduledAtIso = scheduledDt.toISOString();
+    } else if (targetStatus === 'Draft' && newAnn.publishedDate) {
+      const targetDt = new Date(`${newAnn.publishedDate}T${newAnn.scheduledTime || '09:00'}:00`);
+      if (!Number.isNaN(targetDt.getTime())) {
+        scheduledAtIso = targetDt.toISOString();
+      }
+    }
+
+    const created = await publishAnnouncement({
       ...newAnn,
-      publishedDate: newAnn.publishedDate || `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-${String(selectedDay || todayDay).padStart(2, '0')} 10:00`
+      category: resolvedCategory,
+      status: targetStatus,
+      scheduledAt: scheduledAtIso,
+      publishedDate: scheduledAtIso || new Date().toISOString()
     });
+    if (!created) return;
 
-    const parsed = parseAnnouncementDate(newAnn.publishedDate);
+    const parsed = parseAnnouncementDate(created.publishedDate || newAnn.publishedDate);
     if (parsed) {
       setSelectedYear(parsed.year);
       setSelectedMonth(parsed.month);
-      setSelectedDay(parsed.day);
+      setSelectedDay(null);
     }
 
     setIsPublishModalOpen(false);
     setNewAnn({
       title: '',
       description: '',
-      category: 'Water Supply',
-      apartmentScope: 'All Apartments',
+      category: '',
+      customCategory: '',
+      apartmentScope: defaultApartmentScope,
       targetAudience: 'All Residents',
       priority: 'Normal',
+      status: 'Published',
       publishedDate: todayIsoDate,
+      scheduledTime: '09:00',
       pinned: false
     });
   };
 
+  const handlePublish = async (e) => {
+    e.preventDefault();
+    await submitBroadcast('Published');
+  };
+
   const openBroadcastModal = (prefillDate = null) => {
+    setScheduleError('');
     const targetDay = prefillDate || selectedDay || todayDay;
     const dateFormatted = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
     setNewAnn(prev => ({
       ...prev,
+      category: '',
+      customCategory: '',
+      apartmentScope: prev.apartmentScope && prev.apartmentScope !== 'All Apartments'
+        ? prev.apartmentScope
+        : defaultApartmentScope,
+      status: 'Published',
+      scheduledTime: '09:00',
       publishedDate: dateFormatted
     }));
     setIsPublishModalOpen(true);
@@ -741,9 +822,10 @@ export const Announcements = () => {
             )}
           </button>
 
-          {/* Broadcast New Announcement Button */}
-          {isManagement && (
+          {/* Broadcast New Announcement Button (hidden when empty state focuses its own CTA) */}
+          {isManagement && displayedAnnouncements.length > 0 && (
             <button 
+              type="button"
               className="btn btn-primary btn-sm" 
               onClick={() => openBroadcastModal()}
               style={{
@@ -953,7 +1035,7 @@ export const Announcements = () => {
           <Calendar size={15} color="#2563EB" />
           <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
             {isViewingToday
-              ? `Today: Tuesday, 10 November 2026`
+              ? `Today: ${systemToday.toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`
               : selectedDay !== null
                 ? `Date: ${selectedDay} ${MONTH_NAMES[selectedMonth]} ${selectedYear}`
                 : `Entire Month: ${MONTH_NAMES[selectedMonth]} ${selectedYear}`}
@@ -1091,6 +1173,8 @@ export const Announcements = () => {
           /* Slim Announcement Cards */
           displayedAnnouncements.map((ann) => {
             const priorityBorder = ann.priority === 'Urgent' ? '#EF4444' : '#2563EB';
+            const statusStyle = getStatusBadgeStyle(ann.status);
+            const isUnpublished = ann.status === 'Scheduled' || ann.status === 'Draft';
 
             return (
               <div
@@ -1129,6 +1213,18 @@ export const Announcements = () => {
                     )}
                     <PriorityBadge priority={ann.priority} />
                     <span style={{
+                      backgroundColor: statusStyle.bg,
+                      color: statusStyle.color,
+                      border: `1px solid ${statusStyle.border}`,
+                      padding: '2px 7px',
+                      borderRadius: '5px',
+                      fontSize: '0.66rem',
+                      fontWeight: 800,
+                      letterSpacing: '0.03em'
+                    }}>
+                      {statusStyle.label}
+                    </span>
+                    <span style={{
                       backgroundColor: 'var(--bg-hover, #F1F5F9)',
                       color: 'var(--text-secondary)',
                       padding: '2px 7px',
@@ -1153,7 +1249,11 @@ export const Announcements = () => {
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                     <Clock size={11} />
-                    <span>{formatDateTime12h(ann.publishedDate)}</span>
+                    <span>
+                      {ann.status === 'Scheduled'
+                        ? `Scheduled: ${formatDateTime12h(ann.scheduledAt || ann.publishedDate)}`
+                        : formatDateTime12h(ann.publishedDate)}
+                    </span>
                   </div>
                 </div>
 
@@ -1212,6 +1312,24 @@ export const Announcements = () => {
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {isManagement && isUnpublished && (
+                      <button
+                        type="button"
+                        onClick={() => publishAnnouncementNow(ann.id)}
+                        style={{
+                          background: 'rgba(22, 163, 74, 0.1)',
+                          border: '1px solid rgba(22, 163, 74, 0.3)',
+                          borderRadius: '5px',
+                          color: '#16A34A',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          padding: '2px 7px'
+                        }}
+                      >
+                        Publish Now
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setActiveNoticeModal(ann)}
@@ -1265,12 +1383,19 @@ export const Announcements = () => {
       </div>
 
       {/* Complete Announcement Details Modal */}
-      {activeNoticeModal && (
+      {activeNoticeModal && (() => {
+        const modalStatusStyle = getStatusBadgeStyle(activeNoticeModal.status);
+        const isModalUnpublished = activeNoticeModal.status === 'Scheduled' || activeNoticeModal.status === 'Draft';
+        return (
         <Modal
           isOpen={!!activeNoticeModal}
           onClose={() => setActiveNoticeModal(null)}
           title={activeNoticeModal.title}
-          subtitle={`Published on ${formatDateTime12h(activeNoticeModal.publishedDate)}`}
+          subtitle={
+            activeNoticeModal.status === 'Scheduled'
+              ? `Scheduled for ${formatDateTime12h(activeNoticeModal.scheduledAt || activeNoticeModal.publishedDate)}`
+              : `Published on ${formatDateTime12h(activeNoticeModal.publishedDate)}`
+          }
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {/* Metadata Badges */}
@@ -1281,6 +1406,17 @@ export const Announcements = () => {
                 </span>
               )}
               <PriorityBadge priority={activeNoticeModal.priority} />
+              <span
+                className="badge"
+                style={{
+                  backgroundColor: modalStatusStyle.bg,
+                  color: modalStatusStyle.color,
+                  border: `1px solid ${modalStatusStyle.border}`,
+                  fontWeight: 800
+                }}
+              >
+                {modalStatusStyle.label}
+              </span>
               <span className="badge badge-indigo">{getCategoryShortLabel(activeNoticeModal.category)}</span>
             </div>
 
@@ -1315,6 +1451,19 @@ export const Announcements = () => {
               </div>
 
               <div style={{ display: 'flex', gap: '8px' }}>
+                {isManagement && isModalUnpublished && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={async () => {
+                      await publishAnnouncementNow(activeNoticeModal.id);
+                      setActiveNoticeModal(null);
+                    }}
+                    style={{ color: '#16A34A', borderColor: 'rgba(22, 163, 74, 0.35)' }}
+                  >
+                    Publish Now
+                  </button>
+                )}
                 {isManagement && (
                   <button
                     type="button"
@@ -1341,7 +1490,8 @@ export const Announcements = () => {
             </div>
           </div>
         </Modal>
-      )}
+        );
+      })()}
 
       {/* Broadcast New Announcement Modal */}
       <Modal
@@ -1365,12 +1515,24 @@ export const Announcements = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div className="form-group">
-              <label className="form-label required">Category</label>
+              <label htmlFor="ann-category-select" className="form-label required">Category</label>
               <select 
+                id="ann-category-select"
+                name="category"
                 className="form-control"
                 value={newAnn.category}
-                onChange={e => setNewAnn({ ...newAnn, category: e.target.value })}
+                onChange={e => {
+                  const val = e.target.value;
+                  setScheduleError('');
+                  setNewAnn({
+                    ...newAnn,
+                    category: val,
+                    customCategory: val === 'Other' ? newAnn.customCategory : ''
+                  });
+                }}
+                required
               >
+                <option value="">Select category</option>
                 {categories.filter(c => c !== 'All').map(c => (
                   <option key={c} value={c}>{c}</option>
                 ))}
@@ -1390,18 +1552,36 @@ export const Announcements = () => {
             </div>
           </div>
 
+          {newAnn.category === 'Other' && (
+            <div className="form-group">
+              <label htmlFor="ann-custom-category" className="form-label required">Specify Category Details</label>
+              <input
+                id="ann-custom-category"
+                name="customCategory"
+                type="text"
+                className="form-control"
+                placeholder="Enter category details (e.g. Parking Guidelines, Solar Maintenance)..."
+                value={newAnn.customCategory || ''}
+                onChange={e => { setScheduleError(''); setNewAnn({ ...newAnn, customCategory: e.target.value }); }}
+                required
+              />
+            </div>
+          )}
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div className="form-group">
               <label className="form-label required">Apartment Scope</label>
               <select 
+                id="ann-apartment-scope"
+                name="apartmentScope"
                 className="form-control"
                 value={newAnn.apartmentScope}
                 onChange={e => setNewAnn({ ...newAnn, apartmentScope: e.target.value })}
               >
-                <option value="All Apartments">All Apartments (Entire Community)</option>
                 {(apartments || []).map((apt) => (
                   <option key={apt.id || apt.name} value={apt.name}>{apt.name}</option>
                 ))}
+                <option value="All Apartments">All Community Apartments</option>
               </select>
             </div>
 
@@ -1419,17 +1599,39 @@ export const Announcements = () => {
             </div>
           </div>
 
-          {/* Calendar Published Date Picker */}
-          <div className="form-group">
-            <label className="form-label required">Publication Date</label>
-            <input 
-              type="date"
-              className="form-control"
-              value={newAnn.publishedDate}
-              onChange={e => setNewAnn({ ...newAnn, publishedDate: e.target.value })}
-              required
-            />
+          {/* Calendar Publication Date & Schedule Time Picker */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div className="form-group">
+              <label htmlFor="ann-pub-date" className="form-label required">Publication Date</label>
+              <input
+                id="ann-pub-date"
+                name="publishedDate"
+                type="date"
+                min={todayIsoDate}
+                className="form-control"
+                value={newAnn.publishedDate}
+                onChange={e => { setScheduleError(''); setNewAnn({ ...newAnn, publishedDate: e.target.value }); }}
+                required
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="ann-scheduled-time" className="form-label">Schedule Time</label>
+              <input
+                id="ann-scheduled-time"
+                name="scheduledTime"
+                type="time"
+                className="form-control"
+                value={newAnn.scheduledTime || '09:00'}
+                onChange={e => { setScheduleError(''); setNewAnn({ ...newAnn, scheduledTime: e.target.value }); }}
+              />
+            </div>
           </div>
+
+          {scheduleError && (
+            <div style={{ fontSize: '0.78rem', color: '#DC2626', fontWeight: 600 }}>
+              {scheduleError}
+            </div>
+          )}
 
           <div className="form-group">
             <label className="form-label required">Announcement Details</label>
@@ -1454,22 +1656,49 @@ export const Announcements = () => {
             </label>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-secondary"
               onClick={() => setIsPublishModalOpen(false)}
-              style={{ padding: '8px 18px', fontWeight: 600 }}
+              style={{ padding: '8px 16px', fontWeight: 600 }}
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              style={{ padding: '8px 18px', fontWeight: 600 }}
-            >
-              Publish Broadcast
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => submitBroadcast('Draft')}
+                style={{ padding: '8px 14px', fontWeight: 600 }}
+              >
+                Save Draft
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => submitBroadcast('Scheduled')}
+                style={{
+                  padding: '8px 14px',
+                  fontWeight: 700,
+                  color: '#7C3AED',
+                  borderColor: 'rgba(124, 58, 237, 0.35)',
+                  backgroundColor: 'rgba(124, 58, 237, 0.08)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px'
+                }}
+              >
+                <Clock size={14} /> Schedule Broadcast
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ padding: '8px 18px', fontWeight: 600 }}
+              >
+                Publish Broadcast
+              </button>
+            </div>
           </div>
         </form>
       </Modal>

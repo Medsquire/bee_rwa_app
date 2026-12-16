@@ -1,5 +1,7 @@
 import React from 'react';
 import { useRwa } from '../context/RwaContext';
+import { filterComplaintsByScope } from '../utils/propertyHierarchy';
+import { getUserDisplayMeta } from '../utils/userDisplay';
 import logoImg from '../assets/logo.jpg';
 import {
   LayoutDashboard,
@@ -20,12 +22,21 @@ export const Sidebar = () => {
     setActiveTab,
     currentUser,
     complaints,
+    selectedApartment,
+    assignedTowers = [],
     registrationRequests,
     flatTenancies,
+    isMobileSidebarOpen,
+    setIsMobileSidebarOpen,
     logout
   } = useRwa();
 
-  const openComplaintsCount = (complaints || []).filter(c => ['Submitted', 'Assigned', 'In Progress'].includes(c.status)).length;
+  const scopedComplaints = filterComplaintsByScope(complaints, selectedApartment, assignedTowers);
+  const openComplaintsCount = scopedComplaints.filter((c) => {
+    const st = String(c?.status || '').trim().toLowerCase().replace(/_/g, ' ');
+    if (['approved', 'completed', 'resolved', 'closed', 'rejected', 'cancelled'].includes(st)) return false;
+    return st === 'pending approval' || st === 'pending' || st === 'submitted' || st === 'assigned' || st === 'in progress';
+  }).length;
   const pendingApprovalsCount =
     (registrationRequests || []).filter(r => r.status === 'Pending').length +
     (flatTenancies || []).filter(t => t.status === 'Pending').length;
@@ -64,19 +75,29 @@ export const Sidebar = () => {
   ];
 
   return (
-    <aside style={{
-      width: '260px',
-      backgroundColor: '#0B1B3D',
-      color: '#CBD5E1',
-      display: 'flex',
-      flexDirection: 'column',
-      flexShrink: 0,
-      borderRight: '1px solid rgba(255, 255, 255, 0.08)',
-      height: '100vh',
-      position: 'sticky',
-      top: 0,
-      zIndex: 50
-    }}>
+    <>
+      {isMobileSidebarOpen && (
+        <div
+          className="mobile-sidebar-backdrop"
+          onClick={() => setIsMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={`desktop-sidebar${isMobileSidebarOpen ? ' mobile-drawer-open' : ''}`}
+        style={{
+          width: '260px',
+          backgroundColor: '#0B1B3D',
+          color: '#CBD5E1',
+          display: 'flex',
+          flexDirection: 'column',
+          flexShrink: 0,
+          borderRight: '1px solid rgba(255, 255, 255, 0.08)',
+          height: '100vh',
+          position: 'sticky',
+          top: 0,
+          zIndex: 50
+        }}>
       {/* Brand Header matching parallel application */}
       <div style={{
         padding: '20px 22px',
@@ -142,7 +163,10 @@ export const Sidebar = () => {
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setIsMobileSidebarOpen(false);
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -239,7 +263,7 @@ export const Sidebar = () => {
             fontSize: '0.75rem',
             flexShrink: 0
           }}>
-            {currentUser.avatar || 'JD'}
+            {getUserDisplayMeta(currentUser).initials}
           </div>
 
           <div style={{ flex: 1, minWidth: 0, lineHeight: 1.2 }}>
@@ -273,7 +297,7 @@ export const Sidebar = () => {
             borderRadius: '4px',
             letterSpacing: '0.05em'
           }}>
-            {currentUser.roleKey === 'president' ? 'ADMIN' : 'VP'}
+            {getUserDisplayMeta(currentUser).roleLabel}
           </span>
         </div>
 
@@ -308,6 +332,7 @@ export const Sidebar = () => {
           <span>Logout</span>
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 };

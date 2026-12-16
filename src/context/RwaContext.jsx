@@ -1,21 +1,52 @@
 // BEE PROPERTY RWA - Live API Data Provider
 // Replaces all INITIAL_* mock data with live API calls via rwaApi
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import rwaApi, { getAccessToken, clearTokens, getStoredUser, setStoredUser, resolveMediaUrl } from '../services/rwaApi';
+import { isContractedRwaAgency } from '../utils/agencyHelpers';
+import {
+  fetchPropertyBlocksMap,
+  resolveAssignedTowersForUser,
+  doesRecordMatchTowerAccess,
+  doesTowerLabelMatch
+} from '../utils/propertyHierarchy';
 
 const RwaContext = createContext();
 
 const STORAGE_KEY_PREFIX = 'BEE_RWA_V2_';
 
-const normalizeAnnouncement = (a = {}) => ({
-  ...a,
-  description: a.description || a.message || '',
-  message: a.message || a.description || '',
-  priority: String(a.priority || '').trim().toLowerCase() === 'urgent' ? 'Urgent' : 'Normal',
-  publishedDate: a.publishedDate || a.publishedAt || a.createdAt || new Date().toISOString(),
-  pinned: Boolean(a.pinned ?? a.isPinned),
-  apartmentScope: a.apartmentScope || a.propertyName || 'All Apartments'
-});
+const normalizeAnnouncement = (a = {}) => {
+  const prio = String(a.priority || '').trim().toLowerCase();
+  const normalizedPriority = (prio === 'urgent' || prio === 'high' || prio === 'critical') ? 'Urgent' : 'Normal';
+  const rawStatus = String(a.status || 'Published').trim().toLowerCase();
+  const normalizedStatus = rawStatus === 'draft' ? 'Draft' : rawStatus === 'scheduled' ? 'Scheduled' : 'Published';
+  const scheduledAt = a.scheduledAt || null;
+  return {
+    ...a,
+    description: a.description || a.message || '',
+    message: a.message || a.description || '',
+    priority: normalizedPriority,
+    status: normalizedStatus,
+    scheduledAt,
+    publishedDate: (normalizedStatus === 'Scheduled' && scheduledAt)
+      ? scheduledAt
+      : (a.publishedDate || a.publishedAt || scheduledAt || a.createdAt || new Date().toISOString()),
+    pinned: Boolean(a.pinned ?? a.isPinned),
+    apartmentScope: a.apartmentScope || a.propertyName || 'All Apartments'
+  };
+};
+
+const filterCommunityApartments = (properties = [], user = null) => {
+  if (!Array.isArray(properties) || properties.length === 0) return [];
+  const userPropId = String(user?.propertyId || '').trim();
+  const userPropName = String(user?.propertyName || user?.apartmentName || '').trim().toLowerCase();
+  const anchor =
+    properties.find((p) => (userPropId && String(p.id) === userPropId) || (userPropName && String(p.name || '').trim().toLowerCase() === userPropName)) ||
+    properties[0];
+  const anchorCity = String(anchor?.city || '').trim().toLowerCase();
+  if (!anchorCity) return properties;
+  const scoped = properties.filter((p) => String(p?.city || '').trim().toLowerCase() === anchorCity);
+  return scoped.length > 0 ? scoped : properties;
+};
 
 export const RwaProvider = ({ children }) => {
   const loadStored = (key, fallback) => {
@@ -41,15 +72,16 @@ export const RwaProvider = ({ children }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   // ── Live data states (start empty; hydrated after login) ─────────────────
-  const [apartments, setApartments] = useState([]);
-  const [complaints, setComplaints] = useState([]);
+  const [rawApartments, setApartments] = useState([]);
+  const [propertyBlocksMap, setPropertyBlocksMap] = useState({});
+  const [rawComplaints, setComplaints] = useState([]);
   const [agencies, setAgencies] = useState([]);
   const [serviceCategories, setServiceCategories] = useState([]);
   const [issueCategories, setIssueCategories] = useState([]);
   const [dashboardMetrics, setDashboardMetrics] = useState(null);
 
   // ── Static/unbacked states (no backend endpoint yet) ─────────────────────
-  const [residents, setResidents] = useState([]);
+  const [rawResidents, setResidents] = useState([]);
   const [registrationRequests, setRegistrationRequests] = useState([]);
   const [flatTenancies, setFlatTenancies] = useState([]);
   const [facilities, setFacilities] = useState([]);
@@ -57,7 +89,7 @@ export const RwaProvider = ({ children }) => {
   const [financeSummary, setFinanceSummary] = useState(null);
   const [maintenanceDues, setMaintenanceDues] = useState([]);
   const [transactions, setTransactions] = useState([]);
-  const [announcements, setAnnouncements] = useState([]);
+  const [rawAnnouncements, setAnnouncements] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [userss, setuserss] = useState([]);
   const [councilUsers, setCouncilUsers] = useState([]);
@@ -65,6 +97,46 @@ export const RwaProvider = ({ children }) => {
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(() => Boolean(getAccessToken()));
   const hasInitialLoadRef = useRef(false);
+
+  // Derive per-tower RWA access scope from login payload + RwaCommitteeMembers assignments
+  const assignedTowers = useMemo(
+    () => resolveAssignedTowersForUser(currentUser, councilUsers),
+    [currentUser, councilUsers]
+  );
+  const isTowerRestricted = assignedTowers.length > 0;
+
+  const apartments = useMemo(() => {
+    if (!isTowerRestricted) return rawApartments;
+    const allowedIds = new Set(assignedTowers.map((t) => String(t.propertyId || '')).filter(Boolean));
+    const allowedNames = new Set(assignedTowers.map((t) => String(t.propertyName || '').trim().toLowerCase()).filter(Boolean));
+    const scoped = rawApartments.filter(
+      (p) => (p.id && allowedIds.has(String(p.id))) || (p.name && allowedNames.has(String(p.name).trim().toLowerCase()))
+    );
+    return scoped.length > 0 ? scoped : rawApartments;
+  }, [rawApartments, isTowerRestricted, assignedTowers]);
+
+  const effectiveSelectedApartment = useMemo(() => {
+    if (!isTowerRestricted || apartments.length === 0) return selectedApartment;
+    const existsInScope = apartments.some(
+      (p) => p.name === selectedApartment || String(p.id) === String(selectedApartment)
+    );
+    return existsInScope ? selectedApartment : (apartments[0]?.name || selectedApartment);
+  }, [isTowerRestricted, apartments, selectedApartment]);
+
+  const residents = useMemo(() => {
+    if (!isTowerRestricted) return rawResidents;
+    return rawResidents.filter((r) => doesRecordMatchTowerAccess(r, assignedTowers, { allowUnscoped: false }));
+  }, [rawResidents, isTowerRestricted, assignedTowers]);
+
+  const complaints = useMemo(() => {
+    if (!isTowerRestricted) return rawComplaints;
+    return rawComplaints.filter((c) => doesRecordMatchTowerAccess(c, assignedTowers, { allowUnscoped: false }));
+  }, [rawComplaints, isTowerRestricted, assignedTowers]);
+
+  const announcements = useMemo(() => {
+    if (!isTowerRestricted) return rawAnnouncements;
+    return rawAnnouncements.filter((a) => doesRecordMatchTowerAccess(a, assignedTowers, { allowUnscoped: true }));
+  }, [rawAnnouncements, isTowerRestricted, assignedTowers]);
 
   // ── Toast state ──────────────────────────────────────────────────────────
   const [toast, setToast] = useState(null);
@@ -87,6 +159,12 @@ export const RwaProvider = ({ children }) => {
     saveStored('THEME', theme);
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   useEffect(() => {
     saveStored('TAB', activeTab);
@@ -121,14 +199,14 @@ export const RwaProvider = ({ children }) => {
         issueCatsRes
       ] = await Promise.allSettled([
         rwaApi.getProperties(),
-        rwaApi.getServiceRequests(),
-        rwaApi.getMaintenanceRequests({ page: 1, pageSize: 100 }).catch(() => []),
+        rwaApi.getServiceRequests(1, 10),
+        rwaApi.getMaintenanceRequests({ page: 1, pageSize: 10 }).catch(() => []),
         rwaApi.getAgencies(),
         rwaApi.getDashboardMetrics(),
         rwaApi.getResidents(),
         rwaApi.getFacilities(),
         rwaApi.getBookings(),
-        rwaApi.getAnnouncements(),
+        rwaApi.getAnnouncements(undefined, { includeUnpublished: true }),
         rwaApi.getNotifications(),
         rwaApi.getMaintenanceDues(),
         rwaApi.getFinanceSummary(),
@@ -140,12 +218,47 @@ export const RwaProvider = ({ children }) => {
         rwaApi.getIssueCategories('Active')
       ]);
 
+      let scopedPropsList = [];
       if (propsRes.status === 'fulfilled' && Array.isArray(propsRes.value)) {
-        setApartments(propsRes.value);
-        if (propsRes.value.length > 0) {
-          setSelectedApartment((prev) => prev || propsRes.value[0]?.name || propsRes.value[0]?.id || '');
+        const scopedProps = filterCommunityApartments(propsRes.value, currentUser || getStoredUser());
+        scopedPropsList = scopedProps;
+        setApartments(scopedProps);
+        if (scopedProps.length > 0) {
+          setSelectedApartment((prev) => {
+            const existsInScope = scopedProps.some((p) => p.name === prev || String(p.id) === String(prev));
+            return existsInScope ? prev : (scopedProps[0]?.name || scopedProps[0]?.id || '');
+          });
+          fetchPropertyBlocksMap(scopedProps, rwaApi.getPropertyBlocks)
+            .then((map) => setPropertyBlocksMap(map))
+            .catch(() => {});
         }
       }
+
+      const flatIdToUnit = new Map();
+      const allResidentRows = residentsRes?.status === 'fulfilled' && Array.isArray(residentsRes.value) ? residentsRes.value : [];
+      allResidentRows.forEach((r) => {
+        const fid = r?.flatId ? String(r.flatId).trim() : '';
+        const fnum = String(r?.flatNumber || r?.flat || '').trim();
+        if (fid && fnum) {
+          flatIdToUnit.set(fid, {
+            flatNumber: fnum,
+            tower: r.blockName || r.tower || '',
+            apartment: r.propertyName || r.apartment || ''
+          });
+        }
+      });
+
+      const scopedPropIds = new Set(scopedPropsList.map((p) => String(p.id || '')));
+      const scopedPropNames = new Set(scopedPropsList.map((p) => String(p.name || '').trim().toLowerCase()));
+      const isAllowedCommunityComplaint = (propId, aptName, hhRaw = '') => {
+        if (scopedPropsList.length === 0) return true;
+        const pid = String(propId || '').trim();
+        const apt = String(aptName || '').trim().toLowerCase();
+        if (pid && scopedPropIds.has(pid)) return true;
+        if (hhRaw && flatIdToUnit.has(hhRaw)) return true;
+        if (!apt || apt === 'community' || apt === 'common area') return true;
+        return scopedPropNames.has(apt);
+      };
 
       const sqlByTicket = new Map();
       const sqlRows = maintRes?.status === 'fulfilled' && Array.isArray(maintRes.value) ? maintRes.value : [];
@@ -180,9 +293,12 @@ export const RwaProvider = ({ children }) => {
           const sourceApp = String(sr.source?.application || '').toUpperCase();
           if (sourceApp === 'RESIDENCE') {
             const scope = String(sr.property?.complaintScope || '').toLowerCase();
-            return scope.includes('common') || Boolean(sr.approval?.required) || sr.status === 'PENDING_APPROVAL';
+            if (!(scope.includes('common') || Boolean(sr.approval?.required) || sr.status === 'PENDING_APPROVAL')) {
+              return false;
+            }
           }
-          return true;
+          const hhKey = String(sr.property?.householdId || '').replace(/^flat[-_\s]*/i, '').trim();
+          return isAllowedCommunityComplaint(sr.property?.propertyId, sr.property?.apartmentName || sr.apartment, hhKey);
         });
         const seenCaseIds = new Set();
         const normalizedComplaints = visibleRequests.map((sr) => {
@@ -211,17 +327,35 @@ export const RwaProvider = ({ children }) => {
               )
             : [];
           const sqlTechs = Array.isArray(matchedSql?.assignedPersonnel) ? matchedSql.assignedPersonnel.filter(Boolean) : [];
+          const rawHhId = String(sr.property?.householdId || '').replace(/^flat[-_\s]*/i, '').trim();
+          const unitByFlatId = rawHhId ? flatIdToUnit.get(rawHhId) : null;
+          const resolvedFlatNumber =
+            sr.property?.flatNumber ||
+            unitByFlatId?.flatNumber ||
+            sr.flatNumber ||
+            '';
+          const rawAptName = String(sr.property?.apartmentName || sr.apartment || '').trim();
+          const resolvedApartment =
+            (!rawAptName || /^outside area$/i.test(rawAptName)) && unitByFlatId?.apartment
+              ? unitByFlatId.apartment
+              : (rawAptName || 'Community');
+          const resolvedLocation =
+            sr.property?.placeName ||
+            (/^outside area$/i.test(rawAptName) ? rawAptName : '') ||
+            resolvedFlatNumber ||
+            sr.location ||
+            'Common Area';
           return {
             ...sr,
             id: sr.publicId || sr.id || sr._id,
             caseOrderId: sr.caseOrderId || matchedSql?.ticketNumber || '',
             title: sr.title || sr.classification?.category || 'Service Request',
             category: sr.classification?.category || sr.category || 'Other',
-            apartment: sr.property?.apartmentName || sr.apartment || 'Community',
-            tower: sr.property?.tower || sr.tower || '',
+            apartment: resolvedApartment,
+            tower: sr.property?.tower || sr.tower || unitByFlatId?.tower || '',
             floor: sr.property?.floor || sr.floor || '',
-            flatNumber: sr.property?.flatNumber || (sr.property?.householdId ? String(sr.property.householdId).replace(/^flat[-_\s]*/i, '') : '') || sr.flatNumber || '',
-            location: sr.property?.placeName || sr.property?.flatNumber || sr.location || 'Common Area',
+            flatNumber: resolvedFlatNumber,
+            location: resolvedLocation,
             complaintScope: sr.property?.complaintScope || sr.complaintScope || 'Common Area',
             submittedBy: sr.requester?.name || sr.submittedBy || (sourceApp === 'RWA' ? 'RWA Member' : 'Resident'),
             priority: String(sr.priority || '').trim().toLowerCase() === 'urgent' ? 'Urgent' : 'Normal',
@@ -240,6 +374,7 @@ export const RwaProvider = ({ children }) => {
         sqlRows.forEach((m) => {
           const tKey = String(m?.ticketNumber || '').toUpperCase();
           if (!tKey || seenCaseIds.has(tKey)) return;
+          if (!isAllowedCommunityComplaint(m.apartmentId, m.apartmentName)) return;
           const isCommon =
             String(m.blockName || '').toLowerCase().includes('common') ||
             !String(m.flatNumber || '').trim() ||
@@ -284,10 +419,12 @@ export const RwaProvider = ({ children }) => {
         const detailedAgencies = await Promise.allSettled(
           agenciesRes.value.map((a) => rwaApi.getAgencyById(a.id))
         );
-        const hydratedAgencies = agenciesRes.value.map((a, idx) => {
-          const detail = detailedAgencies[idx]?.status === 'fulfilled' ? detailedAgencies[idx].value : null;
-          return detail ? { ...a, ...detail } : a;
-        });
+        const hydratedAgencies = agenciesRes.value
+          .map((a, idx) => {
+            const detail = detailedAgencies[idx]?.status === 'fulfilled' ? detailedAgencies[idx].value : null;
+            return detail ? { ...a, ...detail } : a;
+          })
+          .filter(isContractedRwaAgency);
         setAgencies(hydratedAgencies);
       }
 
@@ -309,7 +446,17 @@ export const RwaProvider = ({ children }) => {
       }
 
       if (residentsRes.status === 'fulfilled' && Array.isArray(residentsRes.value)) {
-        const normalizedResidents = residentsRes.value.map((r) => {
+        const scopedIds = new Set(scopedPropsList.map((p) => String(p.id || '')));
+        const scopedNames = new Set(scopedPropsList.map((p) => String(p.name || '').trim().toLowerCase()));
+        const communityResidents = scopedPropsList.length > 0
+          ? residentsRes.value.filter((r) => {
+              const pid = String(r.propertyId || '');
+              const pName = String(r.propertyName || r.apartment || '').trim().toLowerCase();
+              return (pid && scopedIds.has(pid)) || (pName && scopedNames.has(pName));
+            })
+          : residentsRes.value;
+
+        const normalizedResidents = communityResidents.map((r) => {
           const rawType = String(r.residentType || r.type || '').trim();
           const mappedType = /^owner$/i.test(rawType) ? 'Flat Owner' : (rawType || 'Resident');
           return {
@@ -401,6 +548,7 @@ export const RwaProvider = ({ children }) => {
               rawMembers.push({
                 id: `rwa-cm-${propId || idx}-${cm.id || cm.email || cm.name}`,
                 propertyId: cm.propertyId || propId,
+                propertyName: cm.propertyName || propName,
                 memberId: cm.id || '',
                 name: cm.name || '',
                 role: cm.role || 'Committee Member',
@@ -411,6 +559,10 @@ export const RwaProvider = ({ children }) => {
                 membershipStartDate: cm.membershipStartDate || '',
                 membershipEndDate: cm.membershipEndDate || '',
                 tower: propName,
+                blockId: String(cm.blockId || '').trim(),
+                blockName: String(cm.blockName || '').trim(),
+                assignedBlockId: String(cm.blockId || '').trim(),
+                assignedBlockName: String(cm.blockName || '').trim(),
                 flat: cm.flat || ''
               });
             });
@@ -626,17 +778,37 @@ export const RwaProvider = ({ children }) => {
         priority: data.priority || 'Normal',
         targetAudience: data.targetAudience || 'All Residents',
         publishedBy: currentUser?.name || 'RWA Member',
-        isPinned: Boolean(data.isPinned ?? data.pinned)
+        isPinned: Boolean(data.isPinned ?? data.pinned),
+        status: data.status || 'Published',
+        scheduledAt: data.scheduledAt || null
       });
       const normalized = normalizeAnnouncement(created);
       setAnnouncements(prev => [normalized, ...prev]);
-      showToast('Announcement published to residents.');
+      const toastMsg = normalized.status === 'Scheduled'
+        ? 'Announcement scheduled for future delivery.'
+        : normalized.status === 'Draft'
+          ? 'Announcement saved as draft.'
+          : 'Announcement published to residents.';
+      showToast(toastMsg);
       return normalized;
     } catch (err) {
       showToast(err?.message || 'Failed to publish announcement.', 'error');
       return null;
     }
   }, [apartments, currentUser, showToast]);
+
+  const publishAnnouncementNow = useCallback(async (id) => {
+    try {
+      const updated = await rwaApi.publishAnnouncementNow(id);
+      const normalized = normalizeAnnouncement(updated);
+      setAnnouncements(prev => prev.map(a => (String(a.id) === String(id) ? normalized : a)));
+      showToast('Announcement published to residents.');
+      return normalized;
+    } catch (err) {
+      showToast(err?.message || 'Failed to publish announcement.', 'error');
+      return null;
+    }
+  }, [showToast]);
 
   const deleteAnnouncement = useCallback(async (id) => {
     try {
@@ -652,13 +824,15 @@ export const RwaProvider = ({ children }) => {
 
   const addRegistrationRequest = useCallback(async (data) => {
     try {
+      const locationNote = [data.tower ? `Tower: ${data.tower}` : '', data.floor ? `Floor: ${data.floor}` : ''].filter(Boolean).join(', ');
+      const mergedNotes = [locationNote, data.notes || data.remarks].filter(Boolean).join(' • ') || null;
       const created = await rwaApi.createRegistrationRequest(data.propertyId || apartments[0]?.id, {
         flatNumber: data.flatNumber || data.flat || '',
         fullName: data.fullName || data.name || '',
         residentType: data.residentType || 'Tenant',
         phone: data.phone || '',
         email: data.email || null,
-        notes: data.notes || null
+        notes: mergedNotes
       });
       setRegistrationRequests(prev => [created, ...prev]);
       showToast('Registration request submitted.');
@@ -779,19 +953,23 @@ export const RwaProvider = ({ children }) => {
 
   const ACTIVE_ROLE_OCCUPIED_MESSAGE = 'This role is currently occupied by an active member.';
 
-  const validateActiveRoleAgainstDb = useCallback(async (propertyId, role, status = 'Active', excludeMemberId = null) => {
+  const validateActiveRoleAgainstDb = useCallback(async (propertyId, role, status = 'Active', excludeMemberId = null, blockIdOrName = '') => {
     const normalizedStatus = String(status || 'Active').trim().toLowerCase();
     const normalizedRole = String(role || '').trim().toLowerCase();
     if (normalizedStatus === 'inactive' || !normalizedRole || !propertyId) return;
 
     const rwa = await rwaApi.getPropertyRwa(propertyId);
     const committee = Array.isArray(rwa?.committee) ? rwa.committee : [];
+    const targetBlk = String(blockIdOrName || '').trim();
     const conflict = committee.some((cm) => {
       const sameMember = excludeMemberId && String(cm?.id || '').trim() === String(excludeMemberId).trim();
       if (sameMember) return false;
       const cmActive = String(cm?.status || 'Active').trim().toLowerCase() !== 'inactive';
       const cmRole = String(cm?.role || '').trim().toLowerCase();
-      return cmActive && cmRole === normalizedRole;
+      if (!cmActive || cmRole !== normalizedRole) return false;
+      const cmBlk = String(cm?.blockId || cm?.blockName || '').trim();
+      if (!targetBlk && !cmBlk) return true;
+      return Boolean(targetBlk && cmBlk && (cmBlk === targetBlk || doesTowerLabelMatch(cmBlk, targetBlk)));
     });
 
     if (conflict) {
@@ -807,7 +985,8 @@ export const RwaProvider = ({ children }) => {
         throw new Error('Apartment property ID not found.');
       }
 
-      await validateActiveRoleAgainstDb(targetPropertyId, userData.role, userData.status || 'Active');
+      const targetBlkKey = userData.blockId || userData.blockName || '';
+      await validateActiveRoleAgainstDb(targetPropertyId, userData.role, userData.status || 'Active', null, targetBlkKey);
 
       const saved = await rwaApi.addRwaCommitteeMember(targetPropertyId, {
         name: userData.name,
@@ -816,6 +995,8 @@ export const RwaProvider = ({ children }) => {
         phone: userData.phone || '',
         email: userData.email || '',
         imageUrl: userData.image || null,
+        blockId: userData.blockId || null,
+        blockName: userData.blockName || null,
         status: userData.status || 'Active',
         membershipStartDate: userData.membershipStartDate || new Date().toISOString().slice(0, 10),
         membershipEndDate: userData.membershipEndDate || null
@@ -836,6 +1017,10 @@ export const RwaProvider = ({ children }) => {
         membershipStartDate: saved?.membershipStartDate || userData.membershipStartDate || new Date().toISOString().slice(0, 10),
         membershipEndDate: saved?.membershipEndDate || userData.membershipEndDate || '',
         tower: targetApt?.name || userData.tower || '',
+        blockId: String(saved?.blockId ?? userData.blockId ?? ''),
+        blockName: String(saved?.blockName ?? userData.blockName ?? ''),
+        assignedBlockId: String(saved?.blockId ?? userData.blockId ?? ''),
+        assignedBlockName: String(saved?.blockName ?? userData.blockName ?? ''),
         flat: saved?.flat || userData.flat || ''
       };
       setCouncilUsers(prev => [normalized, ...prev]);
@@ -855,11 +1040,13 @@ export const RwaProvider = ({ children }) => {
       const targetPropertyId = updates.propertyId || existing?.propertyId || targetApt?.id;
       const targetMemberId = updates.memberId || existing?.memberId || String(id).split('-').pop();
 
+      const targetBlkKey = (updates.blockId ?? existing?.blockId ?? '') || (updates.blockName ?? existing?.blockName ?? '');
       await validateActiveRoleAgainstDb(
         targetPropertyId,
         updates.role ?? existing?.role,
         updates.status || 'Active',
-        targetMemberId
+        targetMemberId,
+        targetBlkKey
       );
 
       const saved = await rwaApi.updateRwaCommitteeMember(targetPropertyId, targetMemberId, {
@@ -869,6 +1056,8 @@ export const RwaProvider = ({ children }) => {
         phone: updates.phone || '',
         email: updates.email || '',
         imageUrl: updates.image || null,
+        blockId: updates.blockId ?? existing?.blockId ?? null,
+        blockName: updates.blockName ?? existing?.blockName ?? null,
         status: updates.status || 'Active',
         membershipStartDate: updates.membershipStartDate || null,
         membershipEndDate: updates.status === 'Inactive' ? (updates.membershipEndDate || new Date().toISOString().slice(0, 10)) : null
@@ -885,6 +1074,10 @@ export const RwaProvider = ({ children }) => {
         phone: saved?.phone ?? updates.phone,
         email: saved?.email ?? updates.email,
         flat: saved?.flat ?? updates.flat,
+        blockId: String(saved?.blockId ?? updates.blockId ?? u.blockId ?? ''),
+        blockName: String(saved?.blockName ?? updates.blockName ?? u.blockName ?? ''),
+        assignedBlockId: String(saved?.blockId ?? updates.blockId ?? u.assignedBlockId ?? ''),
+        assignedBlockName: String(saved?.blockName ?? updates.blockName ?? u.assignedBlockName ?? ''),
         image: resolvedImage,
         status: saved?.status ?? updates.status ?? 'Active',
         membershipStartDate: saved?.membershipStartDate ?? updates.membershipStartDate ?? '',
@@ -910,7 +1103,8 @@ export const RwaProvider = ({ children }) => {
   }, [showToast]);
 
   // Role/permission helpers (from currentUser)
-  const currentRoleKey = currentUser?.role?.toLowerCase() || 'president';
+  const currentRoleKey = (currentUser?.role || '').toLowerCase().replace(/^rwa_/, '') || 'president';
+  const fallbackInitials = (currentUser?.name || currentUser?.email || 'RM').trim().slice(0, 2).toUpperCase();
   const currentRole = {
     id: currentUser?.id || 'usr-rwa',
     roleKey: currentRoleKey,
@@ -918,7 +1112,7 @@ export const RwaProvider = ({ children }) => {
     name: currentUser?.name || currentUser?.email || 'RWA Member',
     email: currentUser?.email || '',
     phone: currentUser?.phone || '',
-    avatar: currentUser?.avatar || (currentUser?.name || 'RM').slice(0, 2).toUpperCase(),
+    avatar: currentUser?.avatar || fallbackInitials,
     permissions: ['manage_complaints', 'view_reports', 'view_directory']
   };
 
@@ -932,7 +1126,11 @@ export const RwaProvider = ({ children }) => {
     logout,
     // Data
     apartments,
-    selectedApartment,
+    assignedTowers,
+    isTowerRestricted,
+    propertyBlocksMap,
+    setPropertyBlocksMap,
+    selectedApartment: effectiveSelectedApartment,
     setSelectedApartment,
     complaints,
     agencies,
@@ -956,7 +1154,7 @@ export const RwaProvider = ({ children }) => {
     financeSummary, setFinanceSummary,
     maintenanceDues, setMaintenanceDues, recordMaintenancePayment,
     transactions, setTransactions,
-    announcements, addAnnouncement, publishAnnouncement: addAnnouncement, deleteAnnouncement,
+    announcements, addAnnouncement, publishAnnouncement: addAnnouncement, publishAnnouncementNow, deleteAnnouncement,
     notifications, setNotifications,
     userss, setuserss,
     councilUsers, setCouncilUsers,
@@ -976,6 +1174,9 @@ export const RwaProvider = ({ children }) => {
     setActiveTab,
     theme,
     setTheme,
+    toggleTheme,
+    isMobileSidebarOpen,
+    setIsMobileSidebarOpen,
     isSidebarOpen,
     setIsSidebarOpen,
     toast,

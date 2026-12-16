@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRwa } from '../context/RwaContext';
 import { ComplaintDetailsModal, ComplaintTrackingModal, SAMPLE_ISSUE_PHOTOS, isComplaintApproved } from './ComplaintDetailsModal';
 import { StatCard } from '../components/CommonUI';
 import { ServiceCategoriesDropdown, doesCategoryMatchSelection } from '../components/ServiceCategoriesDropdown';
+import { doesTowerLabelMatch, filterComplaintsByScope } from '../utils/propertyHierarchy';
+import { getCategoryPlaceholderPhoto } from '../utils/categoryPhotos';
 import { 
   AlertTriangle, 
   PlusCircle, 
@@ -14,6 +16,7 @@ import {
   Wrench, 
   User, 
   MapPin, 
+  ChevronLeft,
   ChevronRight, 
   Layers, 
   Droplets, 
@@ -47,17 +50,25 @@ export const ComplaintList = () => {
     serviceCategories = [],
     selectedApartment, 
     setSelectedApartment, 
-    apartments, 
+    apartments,
+    assignedTowers = [],
+    isTowerRestricted = false,
     setActiveTab 
   } = useRwa();
 
+  const ITEMS_PER_PAGE = 10;
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [priorityFilter, setPriorityFilter] = useState('All');
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [selectedScope, setSelectedScope] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [trackingComplaint, setTrackingComplaint] = useState(null);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, statusFilter, priorityFilter, selectedCategories, selectedScope, selectedApartment]);
 
   const getCategoryShort = (cat) => {
     if (!cat) return '';
@@ -186,10 +197,12 @@ export const ComplaintList = () => {
     return 'Common Floor';
   };
 
-  const tower1Complaints = complaints.filter(c => getComplaintScope(c) === 'Golden Tower 1');
-  const tower2Complaints = complaints.filter(c => getComplaintScope(c) === 'Golden Tower 2');
-  const tower3Complaints = complaints.filter(c => getComplaintScope(c) === 'Golden Tower 3');
-  const commonAreaComplaints = complaints.filter(c => getComplaintScope(c) === 'Common Area');
+  const aptScopedComplaints = filterComplaintsByScope(complaints, selectedApartment, assignedTowers);
+
+  const tower1Complaints = aptScopedComplaints.filter(c => getComplaintScope(c) === 'Golden Tower 1');
+  const tower2Complaints = aptScopedComplaints.filter(c => getComplaintScope(c) === 'Golden Tower 2');
+  const tower3Complaints = aptScopedComplaints.filter(c => getComplaintScope(c) === 'Golden Tower 3');
+  const commonAreaComplaints = aptScopedComplaints.filter(c => getComplaintScope(c) === 'Common Area');
 
   const categoryStartsWithQuery = (cmp, q) => {
     const fullCat = String(cmp?.category || '').toLowerCase();
@@ -203,7 +216,7 @@ export const ComplaintList = () => {
 
   const normalizedQuery = searchTerm.trim().toLowerCase();
   const hasCategoryMatchInComplaints = Boolean(
-    normalizedQuery && complaints.some((c) => categoryStartsWithQuery(c, normalizedQuery))
+    normalizedQuery && aptScopedComplaints.some((c) => categoryStartsWithQuery(c, normalizedQuery))
   );
   const isKnownCategoryPrefix = Boolean(
     normalizedQuery && (serviceCategories || []).some((catName) =>
@@ -211,16 +224,7 @@ export const ComplaintList = () => {
     )
   );
 
-  const filteredComplaints = complaints.filter(cmp => {
-    const cmpApt = (cmp.apartment || '').toLowerCase();
-    const selApt = (selectedApartment || '').toLowerCase();
-    const matchesApt = !selectedApartment ||
-      selectedApartment === 'All' ||
-      cmp.apartment === selectedApartment ||
-      cmpApt.includes('common') ||
-      cmpApt.includes('tower') ||
-      cmpApt.includes('community') ||
-      (selApt.includes('golden') && cmpApt.includes('golden'));
+  const filteredComplaints = aptScopedComplaints.filter(cmp => {
     const normalizedStatus = getNormalizedComplaintStatus(cmp);
     const matchesStatus = statusFilter === 'All' 
       ? true 
@@ -243,8 +247,16 @@ export const ComplaintList = () => {
           (cmp.assignedTo && cmp.assignedTo.toLowerCase().includes(normalizedQuery))
         );
 
-    return matchesApt && matchesStatus && matchesPriority && matchesCategory && matchesScope && matchesSearch;
+    return matchesStatus && matchesPriority && matchesCategory && matchesScope && matchesSearch;
   });
+
+  const totalFilteredCount = filteredComplaints.length;
+  const totalPages = Math.max(1, Math.ceil(totalFilteredCount / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * ITEMS_PER_PAGE;
+  const paginatedComplaints = filteredComplaints.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  const rangeStart = totalFilteredCount === 0 ? 0 : startIndex + 1;
+  const rangeEnd = Math.min(startIndex + ITEMS_PER_PAGE, totalFilteredCount);
 
   const getCategoryIcon = (cat) => {
     const c = (cat || '').toLowerCase();
@@ -261,10 +273,23 @@ export const ComplaintList = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
       {/* Page Title & Action */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
             Services
           </h1>
+          {isTowerRestricted && (
+            <span style={{
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              padding: '3px 10px',
+              borderRadius: '9999px',
+              backgroundColor: 'rgba(245, 158, 11, 0.14)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              color: '#B45309'
+            }}>
+              Assigned Scope: {assignedTowers.map((t) => t.blockName || t.blockId).filter(Boolean).join(', ')} Only
+            </span>
+          )}
         </div>
 
         <button 
@@ -273,12 +298,13 @@ export const ComplaintList = () => {
           style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
           <PlusCircle size={16} />
-          <span>Log Maintenance Issue</span>
+          <span>Raise Service Request</span>
         </button>
       </div>
 
-      {/* 4 Cards: Golden Tower 1, Golden Tower 2, Golden Tower 3, Common Area Complaints */}
+      {/* Tower & Common Area Cards (scoped when assigned to specific tower) */}
       <div className="grid-cols-4" style={{ gap: '14px' }}>
+        {(!isTowerRestricted || assignedTowers.some((a) => doesTowerLabelMatch(a.blockName, 'Tower 1'))) && (
           <StatCard 
           title="GOLDEN TOWER 1"
           value={tower1Complaints.length}
@@ -296,6 +322,8 @@ export const ComplaintList = () => {
             backgroundColor: selectedScope === 'Golden Tower 1' ? 'rgba(245, 158, 11, 0.1)' : 'var(--card-bg)'
           }}
         />
+        )}
+        {(!isTowerRestricted || assignedTowers.some((a) => doesTowerLabelMatch(a.blockName, 'Tower 2'))) && (
         <StatCard 
           title="GOLDEN TOWER 2"
           value={tower2Complaints.length}
@@ -313,6 +341,8 @@ export const ComplaintList = () => {
             backgroundColor: selectedScope === 'Golden Tower 2' ? 'rgba(37, 99, 235, 0.1)' : 'var(--card-bg)'
           }}
         />
+        )}
+        {(!isTowerRestricted || assignedTowers.some((a) => doesTowerLabelMatch(a.blockName, 'Tower 3'))) && (
         <StatCard 
           title="GOLDEN TOWER 3"
           value={tower3Complaints.length}
@@ -330,6 +360,8 @@ export const ComplaintList = () => {
             backgroundColor: selectedScope === 'Golden Tower 3' ? 'rgba(99, 102, 241, 0.1)' : 'var(--card-bg)'
           }}
         />
+        )}
+        {!isTowerRestricted && (
         <StatCard 
           title="COMMON AREA"
           value={commonAreaComplaints.length}
@@ -347,6 +379,7 @@ export const ComplaintList = () => {
             backgroundColor: selectedScope === 'Common Area' ? 'rgba(16, 185, 129, 0.1)' : 'var(--card-bg)'
           }}
         />
+        )}
       </div>
 
       {/* Filter and Search Bar */}
@@ -411,7 +444,7 @@ export const ComplaintList = () => {
         </div>
 
         <span style={{ fontSize: '0.8125rem', color: '#64748B' }}>
-          Showing <strong>{filteredComplaints.length}</strong> of <strong>{complaints.length}</strong> work orders
+          Showing <strong>{rangeStart}–{rangeEnd}</strong> of <strong>{totalFilteredCount}</strong> work orders
         </span>
       </div>
 
@@ -437,23 +470,19 @@ export const ComplaintList = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredComplaints.length === 0 ? (
+              {paginatedComplaints.length === 0 ? (
                 <tr>
                   <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#64748B', fontSize: '0.8rem' }}>
                     No complaints match your criteria.
                   </td>
                 </tr>
               ) : (
-                filteredComplaints.map((cmp, index) => {
+                paginatedComplaints.map((cmp, index) => {
                   const normalizedStatus = getNormalizedComplaintStatus(cmp);
                   const isRejected = normalizedStatus === 'Rejected';
                   const isAwaitingApproval = !isRejected && !isComplaintApproved(cmp);
                   const isPending = cmp.status === 'Pending' || cmp.status === 'Submitted';
                   const isInProgress = cmp.status === 'In Progress' || cmp.status === 'Assigned';
-
-                  const rowAccent = ['Resolved', 'Completed', 'Closed'].includes(cmp.status) ? '#10B981' :
-                                    cmp.priority === 'Urgent' ? '#EF4444' :
-                                    cmp.priority === 'High' ? '#F59E0B' : '#3B82F6';
 
                   return (
                     <tr 
@@ -461,7 +490,6 @@ export const ComplaintList = () => {
                       onClick={() => setSelectedComplaint(cmp)}
                       style={{ 
                         borderBottom: '1px solid var(--border-color)',
-                        borderLeft: `3px solid ${rowAccent}`,
                         backgroundColor: 'transparent',
                         transition: 'background-color 0.15s ease',
                         cursor: 'pointer'
@@ -479,7 +507,7 @@ export const ComplaintList = () => {
                           fontWeight: 700,
                           fontSize: '0.72rem'
                         }}>
-                          {index + 1}
+                          {startIndex + index + 1}
                         </span>
                       </td>
 
@@ -597,10 +625,10 @@ export const ComplaintList = () => {
                       <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                         {(() => {
                           const uploadedCount = Array.isArray(cmp.attachments) ? cmp.attachments.length : 0;
+                          const fallbackPlaceholder = (SAMPLE_ISSUE_PHOTOS && SAMPLE_ISSUE_PHOTOS[cmp.category]) || getCategoryPlaceholderPhoto(cmp.category);
                           const firstImg = (uploadedCount > 0 ? cmp.attachments[0]?.url : '') ||
                             cmp.photoUrl ||
-                            (SAMPLE_ISSUE_PHOTOS && SAMPLE_ISSUE_PHOTOS[cmp.category]) ||
-                            'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=400&q=80';
+                            fallbackPlaceholder;
 
                           return (
                             <div
@@ -643,6 +671,10 @@ export const ComplaintList = () => {
                                 <img
                                   src={firstImg}
                                   alt={cmp.title}
+                                  onError={(e) => {
+                                    e.currentTarget.onerror = null;
+                                    e.currentTarget.src = getCategoryPlaceholderPhoto(cmp.category);
+                                  }}
                                   style={{
                                     width: '100%',
                                     height: '100%',
@@ -693,20 +725,30 @@ export const ComplaintList = () => {
                                 setSelectedComplaint(cmp);
                               }}
                               style={{
-                                backgroundColor: '#FEE2E2',
-                                border: '1px solid #FCA5A5',
-                                color: '#991B1B',
-                                padding: '4px 10px',
+                                backgroundColor: 'transparent',
+                                border: '1px solid var(--border-color)',
+                                color: 'var(--text-secondary)',
+                                padding: '4px 9px',
                                 borderRadius: '5px',
                                 fontSize: '0.7rem',
                                 fontWeight: 700,
                                 cursor: 'pointer',
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '3px'
+                                gap: '3px',
+                                transition: 'all 0.15s ease'
+                              }}
+                              onMouseEnter={e => {
+                                e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
+                                e.currentTarget.style.borderColor = 'var(--text-secondary)';
+                              }}
+                              onMouseLeave={e => {
+                                e.currentTarget.style.backgroundColor = 'transparent';
+                                e.currentTarget.style.borderColor = 'var(--border-color)';
                               }}
                             >
                               <span>Rejected</span>
+                              <ChevronRight size={12} />
                             </button>
                           ) : (
                             <button
@@ -750,11 +792,101 @@ export const ComplaintList = () => {
             </tbody>
           </table>
         </div>
+
+        {/* 10-per-page Table Pagination Controls */}
+        <div
+          data-testid="services-pagination"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '10px',
+            padding: '12px 16px',
+            borderTop: '1px solid var(--border-color, #E2E8F0)',
+            backgroundColor: 'var(--bg-hover, #F8FAFC)'
+          }}
+        >
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+            Page {safePage} of {totalPages} • Showing {rangeStart}–{rangeEnd} of {totalFilteredCount} ({ITEMS_PER_PAGE} per page)
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={safePage <= 1}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '5px 10px',
+                borderRadius: '6px',
+                border: '1px solid var(--border-color, #CBD5E1)',
+                backgroundColor: 'var(--card-bg, #FFFFFF)',
+                color: safePage <= 1 ? 'var(--text-muted, #94A3B8)' : 'var(--text-primary)',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                cursor: safePage <= 1 ? 'not-allowed' : 'pointer',
+                opacity: safePage <= 1 ? 0.6 : 1
+              }}
+            >
+              <ChevronLeft size={14} /> Prev
+            </button>
+
+            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => {
+              const active = pageNum === safePage;
+              return (
+                <button
+                  key={pageNum}
+                  type="button"
+                  onClick={() => setCurrentPage(pageNum)}
+                  style={{
+                    minWidth: '30px',
+                    height: '30px',
+                    padding: '0 8px',
+                    borderRadius: '6px',
+                    border: active ? '1px solid var(--electric-blue)' : '1px solid var(--border-color, #CBD5E1)',
+                    backgroundColor: active ? 'var(--electric-blue)' : 'var(--card-bg, #FFFFFF)',
+                    color: active ? '#FFFFFF' : 'var(--text-primary)',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {pageNum}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={safePage >= totalPages}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '5px 10px',
+                borderRadius: '6px',
+                border: '1px solid var(--border-color, #CBD5E1)',
+                backgroundColor: 'var(--card-bg, #FFFFFF)',
+                color: safePage >= totalPages ? 'var(--text-muted, #94A3B8)' : 'var(--text-primary)',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                cursor: safePage >= totalPages ? 'not-allowed' : 'pointer',
+                opacity: safePage >= totalPages ? 0.6 : 1
+              }}
+            >
+              Next <ChevronRight size={14} />
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Details & Dispatch Modal */}
       {selectedComplaint && (
         <ComplaintDetailsModal
+          key={selectedComplaint.id}
           complaint={complaints.find(c => c.id === selectedComplaint.id) || selectedComplaint}
           isOpen={!!selectedComplaint}
           onClose={() => setSelectedComplaint(null)}
