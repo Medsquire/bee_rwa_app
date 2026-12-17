@@ -318,5 +318,39 @@ export const filterComplaintsByScope = (complaints = [], selectedApartment = '',
   });
 };
 
+/**
+ * Resolves the single assigned apartment complex name for the logged-in RWA member
+ * using live committee records first, then user metadata against loaded properties.
+ */
+export const resolveAssignedApartmentForUser = (currentUser, apartments = [], councilUsers = []) => {
+  if (!currentUser) return '';
+  const userEmail = normStr(currentUser.email);
+  const userPhone = digits10(currentUser.phone || currentUser.username);
+
+  const matchedMember = (councilUsers || []).find((u) => {
+    const uEmail = normStr(u.email);
+    const uPhone = digits10(u.phone);
+    return (userEmail && uEmail && uEmail === userEmail) || (userPhone && uPhone && uPhone === userPhone);
+  });
+  const memberApt = matchedMember?.tower || matchedMember?.propertyName || '';
+  if (memberApt) {
+    const found = (apartments || []).find((a) => normStr(a.name) === normStr(memberApt));
+    return found?.name || memberApt;
+  }
+
+  const userPropId = String(currentUser.propertyId || '').trim();
+  const byId = (apartments || []).find((a) => userPropId && String(a.id) === userPropId);
+  if (byId?.name) return byId.name;
+
+  const titlePrefix = String(currentUser.title || '').split(' - ')[0].trim();
+  const candidates = [titlePrefix, currentUser.propertyName, currentUser.apartmentName].filter(Boolean);
+  for (const cand of candidates) {
+    const found = (apartments || []).find((a) => normStr(a.name) === normStr(cand));
+    if (found?.name) return found.name;
+  }
+  return '';
+};
+
+
 
 

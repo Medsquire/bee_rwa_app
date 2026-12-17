@@ -1532,7 +1532,7 @@ export const Announcements = () => {
                 }}
                 required
               >
-                <option value="">Select category</option>
+                <option value="">Select Category</option>
                 {categories.filter(c => c !== 'All').map(c => (
                   <option key={c} value={c}>{c}</option>
                 ))}

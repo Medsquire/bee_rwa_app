@@ -543,7 +543,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
     return parseInitialFloor(complaint.location, relevantFloors);
   });
 
-  // Field 3: Exact Location / Asset based on selected place
+  //  Exact Location / Asset based on selected place
   const relevantAssets = useMemo(() => {
     return ASSETS_BY_PLACE[placeName] || ['Other'];
   }, [placeName]);
@@ -1153,10 +1153,10 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
 
             <div style={{ display: 'grid', gridTemplateColumns: hasFloors ? '1.2fr 1fr 1.2fr' : '1.5fr 1.5fr', gap: '12px' }}>
               
-              {/* Field 1: Place Name * (Searchable Dropdown) */}
+              {/*  Place Name * (Searchable Dropdown) */}
               <div className="form-group" style={{ marginBottom: 0, position: 'relative' }} ref={placeDropdownRef}>
                 <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                  Field 1: Place Name <span className="required">*</span>
+                  Place Name <span className="required">*</span>
                 </label>
                 <button
                   type="button"
@@ -1245,11 +1245,11 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 )}
               </div>
 
-              {/* Field 2: Floor */}
+              {/* Floor */}
               {hasFloors && (
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                    Field 2: Floor
+                    Floor
                   </label>
                   <select
                     className="form-control"
@@ -1273,10 +1273,10 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* Field 3: Exact Location / Asset */}
+              {/* Exact Location / Asset */}
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                  Field 3: Exact Location / Asset
+                  Exact Location / Asset
                 </label>
                 <select
                   className="form-control"
@@ -1351,10 +1351,10 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               </div>
             )}
 
-            {/* Field 4: Additional Location Details */}
+            {/*  Additional Location Details */}
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-              Field 4: Additional Location Details 
+               Additional Location Details 
               </label>
               <textarea
                 className="form-control"

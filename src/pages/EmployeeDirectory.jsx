@@ -4,7 +4,7 @@ import { Modal } from '../components/CommonUI';
 import rwaApi, { resolveMediaUrl } from '../services/rwaApi';
 import { formatDateTime12h } from '../utils/dateFormat';
 import { sanitizePhone10, normalizeStoredPhone10, isValidPhone10 } from '../utils/phoneUtils';
-import { doesTowerLabelMatch } from '../utils/propertyHierarchy';
+import { doesTowerLabelMatch, resolveAssignedApartmentForUser } from '../utils/propertyHierarchy';
 import {
   Phone,
   Mail,
@@ -301,6 +301,33 @@ const getRoleTheme = (roleStr = '') => {
   };
 };
 
+const normRoleKey = (v = '') => String(v).replace(/[\u2018\u2019]/g, "'").trim().toLowerCase();
+
+const getOccupiedRolesForScope = (councilUsers = [], aptName = '', blockIdOrName = '', excludeUserId = null) => {
+  const occupied = new Map();
+  const targetApt = String(aptName || '').trim().toLowerCase();
+  const targetBlk = String(blockIdOrName || '').trim();
+
+  (councilUsers || []).forEach((cm) => {
+    if (excludeUserId && String(cm?.id || '') === String(excludeUserId)) return;
+    if (String(cm?.status || 'Active').trim().toLowerCase() === 'inactive') return;
+
+    const cmApt = String(cm?.tower || cm?.propertyName || '').trim().toLowerCase();
+    if (targetApt && targetApt !== 'all' && cmApt && cmApt !== targetApt) return;
+
+    const cmBlk = String(cm?.assignedBlockId || cm?.blockId || cm?.assignedBlockName || cm?.blockName || '').trim();
+    const sameScope = (!targetBlk && !cmBlk) || (targetBlk && cmBlk && (cmBlk === targetBlk || doesTowerLabelMatch(cmBlk, targetBlk)));
+    if (!sameScope) return;
+
+    const roleKey = normRoleKey(cm?.role || '');
+    if (roleKey && !occupied.has(roleKey)) {
+      occupied.set(roleKey, cm.name || 'Active Member');
+    }
+  });
+
+  return occupied;
+};
+
 export const UsersDirectory = () => {
   const {
     councilUsers = [],
@@ -347,7 +374,7 @@ export const UsersDirectory = () => {
   // New User Form State
   const [newUser, setNewUser] = useState({
     name: '',
-    role: 'Executive Committee Member',
+    role: '',
     phone: '',
     email: '',
     image: '',
@@ -358,17 +385,24 @@ export const UsersDirectory = () => {
     term: '2026 - 2028'
   });
 
+  const assignedApartmentName = useMemo(
+    () => resolveAssignedApartmentForUser(currentUser, apartments, councilUsers),
+    [currentUser, apartments, councilUsers]
+  );
+
   const apartmentTabs = useMemo(() => {
+    if (assignedApartmentName) return [assignedApartmentName];
     const names = apartments.map((a) => a.name).filter(Boolean);
     return names.length > 0 ? names : ['Golden Apartment', 'Silver Apartment', 'Platinum Apartment'];
-  }, [apartments]);
+  }, [assignedApartmentName, apartments]);
 
   const activeAptTab = useMemo(() => {
+    if (assignedApartmentName) return assignedApartmentName;
     if (isTowerRestricted && apartmentTabs.length > 0) {
       return apartmentTabs.includes(selectedAptTab) ? selectedAptTab : apartmentTabs[0];
     }
     return selectedAptTab;
-  }, [isTowerRestricted, apartmentTabs, selectedAptTab]);
+  }, [assignedApartmentName, isTowerRestricted, apartmentTabs, selectedAptTab]);
 
   const activeAptBlocks = useMemo(() => {
     const aptObj = apartments.find((a) => a.name === activeAptTab) || apartments[0];
@@ -379,6 +413,27 @@ export const UsersDirectory = () => {
       assignedTowers.some((a) => (a.blockId && String(a.blockId) === String(b.id)) || doesTowerLabelMatch(b.name, a.blockName))
     );
   }, [apartments, activeAptTab, propertyBlocksMap, isTowerRestricted, assignedTowers]);
+
+  const addTargetApt = activeAptTab !== 'All' ? activeAptTab : (newUser.tower || apartmentTabs[0] || 'Golden Apartment');
+  const addScopeBlockKey = newUser.blockId || newUser.blockName || (isTowerRestricted ? (assignedTowers[0]?.blockId || '') : '');
+  const addOccupiedRoles = useMemo(
+    () => getOccupiedRolesForScope(councilUsers, addTargetApt, addScopeBlockKey),
+    [councilUsers, addTargetApt, addScopeBlockKey]
+  );
+  const firstAvailableAddRole = useMemo(
+    () => RWA_ROLES.find((r) => !addOccupiedRoles.has(normRoleKey(r))) || '',
+    [addOccupiedRoles]
+  );
+
+  const editOccupiedRoles = useMemo(() => {
+    if (!editingUser) return new Map();
+    return getOccupiedRolesForScope(
+      councilUsers,
+      editingUser.tower || activeAptTab,
+      editingUser.blockId || editingUser.blockName || '',
+      editingUser.id
+    );
+  }, [councilUsers, editingUser, activeAptTab]);
 
   // Base filtered users by apartment, assigned tower scope, & search
   const baseFilteredUsers = useMemo(() => {
@@ -471,6 +526,10 @@ export const UsersDirectory = () => {
   const handleAddSubmit = async (e) => {
     e.preventDefault();
     if (isSaving || isImageUploading) return;
+    if (!newUser.role || addOccupiedRoles.has(normRoleKey(newUser.role))) {
+      setAddError('Please select an available Hierarchy Role.');
+      return;
+    }
     if (!newUser.name.trim() || !newUser.phone.trim() || !newUser.email.trim()) {
       setAddError('Please fill out Name, Phone Number, and Email.');
       return;
@@ -498,7 +557,7 @@ export const UsersDirectory = () => {
       setIsAddModalOpen(false);
       setNewUser({
         name: '',
-        role: 'Executive Committee Member',
+        role: '',
         phone: '',
         email: '',
         image: '',
@@ -712,10 +771,10 @@ export const UsersDirectory = () => {
         alignItems: 'center',
         justifyContent: 'space-between',
         flexWrap: 'wrap',
-        gap: '16px',
+        gap: '12px',
         paddingBottom: '4px'
       }}>
-        <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: '360px' }}>
+        <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: '340px', minWidth: '200px' }}>
           <Search
             size={16}
             style={{
@@ -743,7 +802,7 @@ export const UsersDirectory = () => {
           />
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flexShrink: 0 }}>
           {apartmentTabs.map((aptName) => (
             <button
               key={aptName}
@@ -754,7 +813,7 @@ export const UsersDirectory = () => {
               {aptName}
             </button>
           ))}
-          {!isTowerRestricted && apartmentTabs.length > 1 && (
+          {!assignedApartmentName && !isTowerRestricted && apartmentTabs.length > 1 && (
             <button
               type="button"
               onClick={() => setSelectedAptTab('All')}
@@ -765,78 +824,85 @@ export const UsersDirectory = () => {
           )}
         </div>
 
-        {/* Active (Current RWA) / Inactive (Ex-RWA) Toggle Button */}
-        <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            backgroundColor: 'var(--bg-hover)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '10px',
-            padding: '3px',
-            gap: '4px'
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setStatusTab('Active')}
+        {/* Right Controls: Active / Inactive Toggle + Add Member */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flexShrink: 0, marginLeft: 'auto' }}>
+          {/* Active (Current RWA) / Inactive (Ex-RWA) Toggle Button */}
+          <div
             style={{
-              padding: '6px 14px',
-              borderRadius: '7px',
-              border: 'none',
-              backgroundColor: statusTab === 'Active' ? '#16A34A' : 'transparent',
-              color: statusTab === 'Active' ? '#FFFFFF' : 'var(--text-secondary)',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px'
+              backgroundColor: 'var(--bg-hover)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '10px',
+              padding: '3px',
+              gap: '4px'
             }}
           >
-            <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: statusTab === 'Active' ? '#FFFFFF' : '#22C55E' }} />
-            <span>Active ({activeCount})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setStatusTab('Active')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '7px',
+                border: 'none',
+                backgroundColor: statusTab === 'Active' ? '#16A34A' : 'transparent',
+                color: statusTab === 'Active' ? '#FFFFFF' : 'var(--text-secondary)',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: statusTab === 'Active' ? '#FFFFFF' : '#22C55E' }} />
+              <span>Active ({activeCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusTab('Inactive')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '7px',
+                border: 'none',
+                backgroundColor: statusTab === 'Inactive' ? '#DC2626' : 'transparent',
+                color: statusTab === 'Inactive' ? '#FFFFFF' : 'var(--text-secondary)',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: statusTab === 'Inactive' ? '#FFFFFF' : '#EF4444' }} />
+              <span>Inactive ({inactiveCount})</span>
+            </button>
+          </div>
+
           <button
-            type="button"
-            onClick={() => setStatusTab('Inactive')}
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setAddError('');
+              setNewUser((prev) => ({
+                ...prev,
+                role: firstAvailableAddRole
+              }));
+              setIsAddModalOpen(true);
+            }}
             style={{
-              padding: '6px 14px',
-              borderRadius: '7px',
-              border: 'none',
-              backgroundColor: statusTab === 'Inactive' ? '#DC2626' : 'transparent',
-              color: statusTab === 'Inactive' ? '#FFFFFF' : 'var(--text-secondary)',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px'
+              gap: '8px',
+              padding: '9px 18px',
+              borderRadius: '10px',
+              fontWeight: 700,
+              boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)'
             }}
           >
-            <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: statusTab === 'Inactive' ? '#FFFFFF' : '#EF4444' }} />
-            <span>Inactive ({inactiveCount})</span>
+            <UserPlus size={16} /> Add Members
           </button>
         </div>
-
-        <button
-          className="btn btn-primary btn-sm"
-          onClick={() => {
-            setAddError('');
-            setIsAddModalOpen(true);
-          }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '9px 18px',
-            borderRadius: '10px',
-            fontWeight: 700,
-            boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)'
-          }}
-        >
-          <UserPlus size={16} /> Add Member
-        </button>
       </div>
 
       {filteredUsers.length === 0 ? (
@@ -1001,15 +1067,24 @@ export const UsersDirectory = () => {
             <label className="form-label" style={{ fontWeight: 600 }}>Hierarchy Role <span className="required">*</span></label>
             <select
               className="form-control"
-              value={newUser.role}
+              value={newUser.role && !addOccupiedRoles.has(normRoleKey(newUser.role)) ? newUser.role : ''}
               onChange={(e) => {
                 setAddError('');
                 setNewUser({ ...newUser, role: e.target.value });
               }}
+              required
             >
-              {RWA_ROLES.map((r) => (
-                <option key={r} value={r}>{r}</option>
-              ))}
+              <option value="">
+                {firstAvailableAddRole ? 'Select Hierarchy Role' : 'All roles occupied for this scope'}
+              </option>
+              {RWA_ROLES.map((r) => {
+                const isOccupied = addOccupiedRoles.has(normRoleKey(r));
+                return (
+                  <option key={r} value={r} disabled={isOccupied}>
+                    {isOccupied ? `${r} (Occupied)` : r}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -1021,11 +1096,14 @@ export const UsersDirectory = () => {
               onChange={(e) => {
                 const blkId = e.target.value;
                 const matched = activeAptBlocks.find((b) => String(b.id) === String(blkId));
-                setNewUser({
-                  ...newUser,
+                const nextOcc = getOccupiedRolesForScope(councilUsers, addTargetApt, blkId || matched?.name || '');
+                const nextAvail = RWA_ROLES.find((r) => !nextOcc.has(normRoleKey(r))) || '';
+                setNewUser((prev) => ({
+                  ...prev,
                   blockId: blkId,
-                  blockName: matched?.name || ''
-                });
+                  blockName: matched?.name || '',
+                  role: prev.role && !nextOcc.has(normRoleKey(prev.role)) ? prev.role : nextAvail
+                }));
               }}
             >
               {!isTowerRestricted && <option value="">All Towers (Apartment-Wide Access)</option>}
@@ -1160,9 +1238,14 @@ export const UsersDirectory = () => {
                   setEditingUser({ ...editingUser, role: e.target.value });
                 }}
               >
-                {RWA_ROLES.map((r) => (
-                  <option key={r} value={r}>{r}</option>
-                ))}
+                {RWA_ROLES.map((r) => {
+                  const isOccupied = editOccupiedRoles.has(normRoleKey(r));
+                  return (
+                    <option key={r} value={r} disabled={isOccupied}>
+                      {isOccupied ? `${r} (Occupied)` : r}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 

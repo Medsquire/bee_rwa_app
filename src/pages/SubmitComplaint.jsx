@@ -42,7 +42,7 @@ export const SubmitComplaint = () => {
 
   const [formData, setFormData] = useState({
     title: '',
-    category: categories[0] || '',
+    category: '',
     apartment: apartmentOptions[0]?.name || 'Golden Apartment',
     location: '',
     floor: '',
@@ -58,8 +58,8 @@ export const SubmitComplaint = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (categories.length > 0 && !categories.includes(formData.category)) {
-      setFormData((prev) => ({ ...prev, category: categories[0] }));
+    if (formData.category && categories.length > 0 && !categories.includes(formData.category)) {
+      setFormData((prev) => ({ ...prev, category: '' }));
     }
   }, [categories, formData.category]);
 
@@ -326,6 +326,7 @@ export const SubmitComplaint = () => {
                 onChange={e => setFormData({ ...formData, category: e.target.value })}
                 required
               >
+                <option value="">Select Category</option>
                 {categories.map(cat => (
                   <option key={cat} value={cat}>{cat}</option>
                 ))}

@@ -34,7 +34,7 @@ export const TransactionsLedger = () => {
   const [newTxn, setNewTxn] = useState({
     description: '',
     type: 'Expense',
-    category: 'Electricity / Utilities',
+    category: '',
     amount: '',
     apartment: 'All Apartments',
     date: new Date().toISOString().split('T')[0],
@@ -78,14 +78,14 @@ export const TransactionsLedger = () => {
 
   const handleCreateTxn = (e) => {
     e.preventDefault();
-    if (!newTxn.description.trim() || !newTxn.amount) return;
+    if (!newTxn.category || !newTxn.description.trim() || !newTxn.amount) return;
 
     addTransaction(newTxn);
     setIsAddModalOpen(false);
     setNewTxn({
       description: '',
       type: 'Expense',
-      category: 'Electricity / Utilities',
+      category: '',
       amount: '',
       apartment: 'All Apartments',
       date: new Date().toISOString().split('T')[0],
@@ -247,7 +247,7 @@ export const TransactionsLedger = () => {
                   setNewTxn({ 
                     ...newTxn, 
                     type: val,
-                    category: val === 'Income' ? 'Maintenance Fees' : 'Electricity / Utilities'
+                    category: ''
                   });
                 }}
               >
@@ -262,7 +262,9 @@ export const TransactionsLedger = () => {
                 className="form-control"
                 value={newTxn.category}
                 onChange={e => setNewTxn({ ...newTxn, category: e.target.value })}
+                required
               >
+                <option value="">Select Category</option>
                 {(newTxn.type === 'Income' ? categoriesIncome : categoriesExpense).map(cat => (
                   <option key={cat} value={cat}>{cat}</option>
                 ))}
