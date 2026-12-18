@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BEE RWA Portal — Backend API Call Flow Explorer</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #0b1324;
+      --card: #162238;
+      --border: #2c3e5d;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --blue: #38bdf8;
+      --blue-bg: rgba(56, 189, 248, 0.14);
+      --green: #4ade80;
+      --green-bg: rgba(74, 222, 128, 0.14);
+      --amber: #fbbf24;
+      --amber-bg: rgba(251, 191, 36, 0.14);
+      --purple: #c084fc;
+      --purple-bg: rgba(192, 132, 252, 0.14);
+      --red: #f87171;
+      --red-bg: rgba(248, 113, 113, 0.14);
+      --cyan: #22d3ee;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px;
+    }
+
+    .container { max-width: 1460px; margin: 0 auto; }
+
+    header {
+      background: linear-gradient(135deg, #0b1b3d, #172a52);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px 28px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    header h1 { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; }
+    header p { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+
+    .stats {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .stat-pill {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .stat-pill span { color: var(--blue); font-size: 0.95rem; margin-right: 4px; }
+
+    .architecture-banner {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 22px;
+      margin-bottom: 20px;
+    }
+    .arch-title {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 800;
+      margin-bottom: 12px;
+    }
+    .pipeline {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .hop {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      min-width: 195px;
+      flex: 1 1 190px;
+    }
+    .hop strong { display: block; font-size: 0.84rem; color: var(--blue); }
+    .hop code { font-size: 0.74rem; color: var(--muted); overflow-wrap: anywhere; display: block; }
+    .arrow { color: var(--amber); font-weight: 900; font-size: 1.15rem; }
+
+    .toolbar {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+    }
+    .search-box {
+      flex: 1 1 280px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 9px 14px;
+      font-size: 0.88rem;
+      outline: none;
+    }
+    .search-box:focus { border-color: var(--blue); }
+
+    .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pill {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 9999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pill:hover { color: var(--text); border-color: var(--blue); }
+    .pill.active { background: var(--blue); color: #082f49; border-color: var(--blue); }
+
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      margin-bottom: 18px;
+      overflow: hidden;
+    }
+    .section-header {
+      background: var(--card);
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      user-select: none;
+    }
+    .section-header h2 { font-size: 1rem; font-weight: 800; }
+    .section-meta { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    th {
+      text-align: left;
+      padding: 10px 12px;
+      background: rgba(15, 23, 42, 0.55);
+      color: var(--muted);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(44, 62, 93, 0.55);
+      vertical-align: top;
+    }
+    tr:hover td { background: rgba(56, 189, 248, 0.05); }
+
+    .file-ref {
+      display: inline-block;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.76rem;
+      color: #e2e8f0;
+      word-break: break-word;
+    }
+    .line-badge {
+      display: inline-block;
+      margin-left: 4px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-family: Consolas, monospace;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: var(--blue-bg);
+      color: var(--blue);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      white-space: nowrap;
+    }
+    .method {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      font-family: Consolas, monospace;
+      margin-right: 5px;
+    }
+    .GET { background: var(--green-bg); color: var(--green); }
+    .POST { background: var(--blue-bg); color: var(--blue); }
+    .PUT { background: var(--amber-bg); color: var(--amber); }
+    .PATCH { background: var(--purple-bg); color: var(--purple); }
+    .DELETE { background: var(--red-bg); color: var(--red); }
+
+    .backend-tag {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 0.68rem;
+      font-weight: 700;
+    }
+    .tag-web { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; }
+    .tag-rest { background: rgba(34, 211, 238, 0.16); color: #67e8f9; }
+
+    .muted { color: var(--muted); font-size: 0.76rem; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>BEE RWA Portal — Backend API Call Flow Explorer</h1>
+        <p>Visual interactive companion to <code>RWA_API_FLOW.md</code> showing Starting File → Next File → Next File → Backend Target with exact line numbers.</p>
+      </div>
+      <div class="stats" id="statsBar"></div>
+    </header>
+
+    <div class="architecture-banner">
+      <div class="arch-title">Dual-Backend Request Hop Architecture (.env L1–L21)</div>
+      <div class="pipeline">
+        <div class="hop">
+          <strong>1. Starting File (UI Page)</strong>
+          <code>src/pages/*.jsx / components/*.jsx</code>
+          <div class="muted">Triggers form submit, button click, or mount effect</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="hop">
+          <strong>2. Next File (State & Scope)</strong>
+          <code>src/context/RwaContext.jsx (L1–L1201)</code>
+          <div class="muted">Auth session, 12s polling, validation & state sync</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="hop">
+          <strong>3. Next File (API Client)</strong>
+          <code>src/services/rwaApi.js (L1–L684)</code>
+          <div class="muted">webFetch (L195–L244) &amp; restFetch (L133–L193), token &amp; dedupe</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="hop">
+          <strong>4A. .NET SQL Web API</strong>
+          <code>beeproperties.admin.webapi/Controllers/*.cs</code>
+          <div class="muted">Auth, Properties, RWA, Agencies, Residents, Settings, Maintenance</div>
+        </div>
+        <div class="arrow">+</div>
+        <div class="hop">
+          <strong>4B. Node / Mongo REST API</strong>
+          <code>bee_backend_server_1/src/routes/v1/*.js</code>
+          <div class="muted">Service Requests, Approvals, RWA Complaints Integration, Refresh/Logout</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <input type="text" id="searchInput" class="search-box" placeholder="Search by endpoint (/api/...), file name (RwaContext, ComplaintList), method, or line..." />
+      <div class="filter-pills" id="filterPills"></div>
+    </div>
+
+    <div id="sectionsContainer"></div>
+  </div>
+
+  <script>
+    const FLOW_SECTIONS = [
+      {
+        id: "bootstrap",
+        title: "1. Config, Routing & Transport Layer",
+        subtitle: "Environment setup, React entry point, token refresh, and fetch wrappers",
+        rows: [
+          {
+            action: "Active API Base URLs",
+            start: "rwa_bee_application/.env",
+            startLines: "L1–L21",
+            next1: "src/services/rwaApi.js (REST_API_BASE / WEB_API_BASE)",
+            next1Lines: "L7–L18",
+            next2: "resolveMediaUrl",
+            next2Lines: "L20–L29",
+            method: "GET",
+            endpoint: "WEB_API_BASE & REST_API_BASE",
+            backendType: "WEB",
+            backend: "Config Only (.env)",
+            backendLines: "L4–L15"
+          },
+          {
+            action: "Root Mount & Active Tab Routing",
+            start: "src/main.jsx",
+            startLines: "L1–L10",
+            next1: "src/App.jsx (AppContent / renderPage)",
+            next1Lines: "L44–L160",
+            next2: "src/context/RwaContext.jsx (RwaProvider)",
+            next2Lines: "L51–L1201",
+            method: "GET",
+            endpoint: "Mounts LoginPage or Portal Tab",
+            backendType: "WEB",
+            backend: "SPA Shell",
+            backendLines: "L54–L134"
+          },
+          {
+            action: "401 Token Refresh Flow",
+            start: "src/services/rwaApi.js (restFetch 401 trap)",
+            startLines: "L169–L172",
+            next1: "src/services/rwaApi.js (attemptRefresh)",
+            next1Lines: "L71–L100",
+            next2: "bee_backend_server_1/src/app.js",
+            next2Lines: "L85",
+            method: "POST",
+            endpoint: "/api/v1/auth/refresh",
+            backendType: "REST",
+            backend: "src/routes/v1/auth.routes.js -> auth.controller.js",
+            backendLines: "L13 / L10"
+          }
+        ]
+      },
+      {
+        id: "auth",
+        title: "2. Authentication & Account Security",
+        subtitle: "Login, Logout, Change Password & Token Expiry",
+        rows: [
+          {
+            action: "Login (Email or 10-digit Phone)",
+            start: "src/pages/LoginPage.jsx (handleSubmit)",
+            startLines: "L34–L61",
+            next1: "src/context/RwaContext.jsx (login)",
+            next1Lines: "L669–L685",
+            next2: "src/services/rwaApi.js (login -> webFetch)",
+            next2Lines: "L260–L280",
+            method: "POST",
+            endpoint: "/api/Auth/login",
+            backendType: "WEB",
+            backend: "Controllers/AuthController.cs",
+            backendLines: "L15"
+          },
+          {
+            action: "Logout",
+            start: "src/components/Sidebar.jsx (Logout Button)",
+            startLines: "L304–L333",
+            next1: "src/context/RwaContext.jsx (logout)",
+            next1Lines: "L687–L695",
+            next2: "src/services/rwaApi.js (logout -> restFetch)",
+            next2Lines: "L295–L301",
+            method: "POST",
+            endpoint: "/api/v1/auth/logout",
+            backendType: "REST",
+            backend: "src/routes/v1/auth.routes.js -> auth.controller.js",
+            backendLines: "L14 / L21"
+          },
+          {
+            action: "Change Password",
+            start: "src/pages/UserProfile.jsx (handleChangePassword)",
+            startLines: "L29–L57",
+            next1: "Direct call at L46",
+            next1Lines: "L46",
+            next2: "src/services/rwaApi.js (changePassword -> webFetch)",
+            next2Lines: "L287–L293",
+            method: "POST",
+            endpoint: "/api/Auth/change-password",
+            backendType: "WEB",
+            backend: "Controllers/AuthController.cs",
+            backendLines: "L87"
+          }
+        ]
+      },
+      {
+        id: "hydration",
+        title: "3. Initial Workspace Hydration & 12s Polling (loadLiveData)",
+        subtitle: "18 parallel requests dispatched after login and refreshed every 12 seconds",
+        rows: [
+          {
+            action: "Load Scoped Apartments",
+            start: "src/context/RwaContext.jsx (useEffect / Timer)",
+            startLines: "L645–L656",
+            next1: "src/context/RwaContext.jsx (loadLiveData)",
+            next1Lines: "L201, L222–L235",
+            next2: "src/services/rwaApi.js (getProperties)",
+            next2Lines: "L430–L435",
+            method: "GET",
+            endpoint: "/api/Property",
+            backendType: "WEB",
+            backend: "Controllers/PropertyController.cs",
+            backendLines: "L15"
+          },
+          {
+            action: "Load Blocks / Floors / Flats Map",
+            start: "src/context/RwaContext.jsx (loadLiveData)",
+            startLines: "L231–L233",
+            next1: "src/utils/propertyHierarchy.js (fetchPropertyBlocksMap)",
+            next1Lines: "L45–L63",
+            next2: "src/services/rwaApi.js (getPropertyBlocks)",
+            next2Lines: "L463–L467",
+            method: "GET",
+            endpoint: "/api/Property/{id}/blocks",
+            backendType: "WEB",
+            backend: "Controllers/PropertyController.cs",
+            backendLines: "L112"
+          },
+          {
+            action: "Load Service Requests (10/page)",
+            start: "src/context/RwaContext.jsx (useEffect / Timer)",
+            startLines: "L645–L656",
+            next1: "src/context/RwaContext.jsx (loadLiveData)",
+            next1Lines: "L202, L290–L368",
+            next2: "src/services/rwaApi.js (getServiceRequests(1, 10))",
+            next2Lines: "L304–L321",
+            method: "GET",
+            endpoint: "/api/v1/service-requests?page={p}&limit=10",
+            backendType: "REST",
+            backend: "service-request.routes.js -> service-request.controller.js",
+            backendLines: "L18 / L42"
+          },
+          {
+            action: "Load SQL Maintenance Tickets (10/page)",
+            start: "src/context/RwaContext.jsx (useEffect / Timer)",
+            startLines: "L645–L656",
+            next1: "src/context/RwaContext.jsx (loadLiveData)",
+            next1Lines: "L203, L281–L411",
+            next2: "src/services/rwaApi.js (getMaintenanceRequests)",
+            next2Lines: "L402–L419",
+            method: "GET",
+            endpoint: "/api/Maintenance?page={p}&pageSize=10",
+            backendType: "WEB",
+            backend: "Controllers/MaintenanceController.cs",
+            backendLines: "L15"
+          },
+          {
+            action: "Load Agencies + Details",
+            start: "src/context/RwaContext.jsx (loadLiveData)",
+            startLines: "L204, L416–L430",
+            next1: "getAgencies -> getAgencyById",
+            next1Lines: "L419–L427",
+            next2: "src/services/rwaApi.js (getAgencies / getAgencyById)",
+            next2Lines: "L469–L479",
+            method: "GET",
+            endpoint: "/api/Agency & /api/Agency/{id}",
+            backendType: "WEB",
+            backend: "Controllers/AgencyController.cs",
+            backendLines: "L19, L48"
+          },
+          {
+            action: "Load Dashboard Metrics",
+            start: "src/context/RwaContext.jsx (loadLiveData)",
+            startLines: "L205, L442–L444",
+            next1: "Direct Promise.allSettled slot",
+            next1Lines: "L205",
+            next2: "src/services/rwaApi.js (getDashboardMetrics)",
+            next2Lines: "L488–L491",
+            method: "GET",
+            endpoint: "/api/Dashboard/metrics",
+            backendType: "WEB",
+            backend: "Controllers/DashboardController.cs",
+            backendLines: "L13"
+          },
+          {
+            action: "Load Residents & Resolve Flat Numbers",
+            start: "src/context/RwaContext.jsx (loadLiveData)",
+            startLines: "L206, L237–L248, L446–L481",
+            next1: "Builds flatIdToUnit map",
+            next1Lines: "L237–L248",
+            next2: "src/services/rwaApi.js (getResidents)",
+            next2Lines: "L493–L500",
+            method: "GET",
+            endpoint: "/api/Property/residents",
+            backendType: "WEB",
+            backend: "Controllers/PortalController.cs",
+            backendLines: "L150"
+          },
+          {
+            action: "Load Facilities, Bookings & Announcements",
+            start: "src/context/RwaContext.jsx (loadLiveData)",
+            startLines: "L207–L209, L482–L490",
+            next1: "normalizeAnnouncement helper",
+            next1Lines: "L17–L36",
+            next2: "rwaApi.js (getFacilities / getBookings / getAnnouncements)",
+            next2Lines: "L502–L534",
+            method: "GET",
+            endpoint: "/api/Community/amenities, /bookings, /announcements",
+            backendType: "WEB",
+            backend: "Controllers/PortalController.cs",
+            backendLines: "L21, L28, L60"
+          },
+          {
+            action: "Load Notifications, Dues, Finance, Registrations & Tenancies",
+            start: "src/context/RwaContext.jsx (loadLiveData)",
+            startLines: "L210–L214, L491–L515",
+            next1: "Promise.allSettled hydration",
+            next1Lines: "L210–L214",
+            next2: "rwaApi.js (getNotifications / Dues / Finance / Registrations / Tenancies)",
+            next2Lines: "L556–L622",
+            method: "GET",
+            endpoint: "/api/Auth/notifications, /api/Property/dues, /finance-summary, /registrations, /tenancies",
+            backendType: "WEB",
+            backend: "Controllers/PortalController.cs",
+            backendLines: "L126, L325, L333, L367, L177"
+          },
+          {
+            action: "Load RWA Committee Tree, Portal Users & Settings Categories",
+            start: "src/context/RwaContext.jsx (loadLiveData)",
+            startLines: "L215–L218, L431–L441, L536–L634",
+            next1: "Merges Property RWA & Portal Users",
+            next1Lines: "L538–L634",
+            next2: "rwaApi.js (getGovernanceMembers / PortalUsers / ServiceCategories / IssueCategories / PropertyRwa)",
+            next2Lines: "L442–L445, L629–L666",
+            method: "GET",
+            endpoint: "/api/Property/{id}/rwa, /api/Portal/users, /api/Settings/categories & issue-categories",
+            backendType: "WEB",
+            backend: "PropertyController.cs, PortalController.cs, SettingsController.cs",
+            backendLines: "L319, L401/L425, L15/L28"
+          }
+        ]
+      },
+      {
+        id: "services",
+        title: "4. Services, Service Requests & Complaints",
+        subtitle: "Creating, listing (10/page), approving, rejecting, resolving, reopening, and closing",
+        rows: [
+          {
+            action: "Upload Photos on Raise Service Request",
+            start: "src/pages/SubmitComplaint.jsx (handleSubmit)",
+            startLines: "L224–L247",
+            next1: "Sequential file upload loop",
+            next1Lines: "L233–L240",
+            next2: "src/services/rwaApi.js (uploadFile -> webFetch)",
+            next2Lines: "L669–L681",
+            method: "POST",
+            endpoint: "/api/Upload",
+            backendType: "WEB",
+            backend: "Controllers/UploadController.cs",
+            backendLines: "L49"
+          },
+          {
+            action: "Submit New Service Request",
+            start: "src/pages/SubmitComplaint.jsx (handleSubmit)",
+            startLines: "L213–L288 (call L255)",
+            next1: "src/context/RwaContext.jsx (addComplaint)",
+            next1Lines: "L698–L708",
+            next2: "src/services/rwaApi.js (createComplaint -> restFetch)",
+            next2Lines: "L328–L365",
+            method: "POST",
+            endpoint: "/api/v1/integrations/rwa/complaints",
+            backendType: "REST",
+            backend: "integration.routes.js -> integration.controller.js",
+            backendLines: "L39–L45 / L30"
+          },
+          {
+            action: "Approve / Dispatch Request",
+            start: "src/pages/ComplaintDetailsModal.jsx (Approve/Dispatch)",
+            startLines: "L733–L765",
+            next1: "src/context/RwaContext.jsx (updateComplaintStatus)",
+            next1Lines: "L716–L717",
+            next2: "src/services/rwaApi.js (approveServiceRequest -> restFetch)",
+            next2Lines: "L374–L379",
+            method: "POST",
+            endpoint: "/api/v1/service-requests/{id}/approve",
+            backendType: "REST",
+            backend: "service-request.routes.js -> service-request.controller.js",
+            backendLines: "L51–L55 / L119"
+          },
+          {
+            action: "Reject Resident Common Area Request",
+            start: "src/pages/ComplaintDetailsModal.jsx (handleRejectComplaint)",
+            startLines: "L767–L772",
+            next1: "src/context/RwaContext.jsx (updateComplaintStatus)",
+            next1Lines: "L718–L719",
+            next2: "src/services/rwaApi.js (rejectServiceRequest -> restFetch)",
+            next2Lines: "L381–L386",
+            method: "POST",
+            endpoint: "/api/v1/service-requests/{id}/reject",
+            backendType: "REST",
+            backend: "service-request.routes.js -> service-request.controller.js",
+            backendLines: "L57–L61 / L124"
+          },
+          {
+            action: "Resolve Service Request",
+            start: "src/pages/ComplaintDetailsModal.jsx (handleSaveDetails)",
+            startLines: "L718–L727",
+            next1: "src/context/RwaContext.jsx (updateComplaintStatus)",
+            next1Lines: "L720–L721",
+            next2: "src/services/rwaApi.js (resolveServiceRequest -> restFetch)",
+            next2Lines: "L367–L372",
+            method: "POST",
+            endpoint: "/api/v1/service-requests/{id}/resolve",
+            backendType: "REST",
+            backend: "service-request.routes.js -> service-request.controller.js",
+            backendLines: "L78–L82 / L139"
+          },
+          {
+            action: "Reopen Completed Ticket & Sync SQL",
+            start: "src/pages/ComplaintDetailsModal.jsx (Reopen button)",
+            startLines: "L1462–L1471",
+            next1: "src/context/RwaContext.jsx (updateComplaintStatus)",
+            next1Lines: "L722–L728",
+            next2: "rwaApi.js (reopenServiceRequest & updateMaintenanceStatus)",
+            next2Lines: "L395–L400, L421–L427",
+            method: "POST",
+            endpoint: "/api/v1/service-requests/{id}/reopen + PATCH /api/Maintenance/{id}/status",
+            backendType: "REST",
+            backend: "service-request.routes.js L90 + MaintenanceController.cs L103",
+            backendLines: "L90 / L103"
+          },
+          {
+            action: "Close Ticket & Send Resident Notification",
+            start: "src/pages/ComplaintDetailsModal.jsx (Confirm & Close)",
+            startLines: "L1451–L1461",
+            next1: "src/context/RwaContext.jsx (updateComplaintStatus)",
+            next1Lines: "L729–L745",
+            next2: "rwaApi.js (closeServiceRequest / updateMaintenanceStatus / createNotification)",
+            next2Lines: "L388–L393, L421–L427, L563–L566",
+            method: "POST",
+            endpoint: "/api/v1/service-requests/{id}/close + /api/Maintenance + /api/Auth/notifications",
+            backendType: "REST",
+            backend: "service-request.routes.js L84, MaintenanceController.cs L103, PortalController.cs L133",
+            backendLines: "L84 / L103 / L133"
+          }
+        ]
+      },
+      {
+        id: "users",
+        title: "5. Users (RWA Committee Hierarchy)",
+        subtitle: "Committee photo uploads, adding members with active-role checks, and editing/inactivating",
+        rows: [
+          {
+            action: "Upload Committee Profile Photo",
+            start: "src/pages/EmployeeDirectory.jsx (ProfileImagePicker)",
+            startLines: "L71–L99 (call L88)",
+            next1: "Direct call at L88",
+            next1Lines: "L88",
+            next2: "src/services/rwaApi.js (uploadFile -> webFetch)",
+            next2Lines: "L669–L681",
+            method: "POST",
+            endpoint: "/api/Upload",
+            backendType: "WEB",
+            backend: "Controllers/UploadController.cs",
+            backendLines: "L49"
+          },
+          {
+            action: "Add RWA Member (+ DB Active-Role Conflict Check)",
+            start: "src/pages/EmployeeDirectory.jsx (handleAddSubmit)",
+            startLines: "L526–L574 (call L549)",
+            next1: "src/context/RwaContext.jsx (validateActiveRoleAgainstDb -> addCouncilUser)",
+            next1Lines: "L956–L1034",
+            next2: "rwaApi.js (getPropertyRwa -> addRwaCommitteeMember)",
+            next2Lines: "L442–L453",
+            method: "POST",
+            endpoint: "GET /api/Property/{id}/rwa -> POST /api/Property/{id}/rwa/committee",
+            backendType: "WEB",
+            backend: "Controllers/PropertyController.cs",
+            backendLines: "L319 -> L358"
+          },
+          {
+            action: "Edit RWA Member / Toggle Active-Inactive",
+            start: "src/pages/EmployeeDirectory.jsx (handleEditSubmit)",
+            startLines: "L576–L594 (call L587)",
+            next1: "src/context/RwaContext.jsx (validateActiveRoleAgainstDb -> updateCouncilUser)",
+            next1Lines: "L956–L978, L1036–L1093",
+            next2: "rwaApi.js (getPropertyRwa -> updateRwaCommitteeMember)",
+            next2Lines: "L442–L445, L455–L461",
+            method: "PUT",
+            endpoint: "/api/Property/{id}/rwa/committee/{memberId}",
+            backendType: "WEB",
+            backend: "Controllers/PropertyController.cs",
+            backendLines: "L372"
+          }
+        ]
+      },
+      {
+        id: "announcements",
+        title: "6. Announcements & Broadcasts",
+        subtitle: "Immediate publishing, future scheduling, publish-now transition, and deletion",
+        rows: [
+          {
+            action: "Publish or Schedule Broadcast",
+            start: "src/pages/Announcements.jsx (handlePublishSubmit)",
+            startLines: "L402–L415",
+            next1: "src/context/RwaContext.jsx (addAnnouncement)",
+            next1Lines: "L764–L798",
+            next2: "src/services/rwaApi.js (createAnnouncement -> webFetch)",
+            next2Lines: "L536–L539",
+            method: "POST",
+            endpoint: "/api/Community/announcements",
+            backendType: "WEB",
+            backend: "Controllers/PortalController.cs",
+            backendLines: "L67"
+          },
+          {
+            action: "Publish Scheduled / Draft Notice Now",
+            start: "src/pages/Announcements.jsx (Publish Now click)",
+            startLines: "L1318, L1459",
+            next1: "src/context/RwaContext.jsx (publishAnnouncementNow)",
+            next1Lines: "L800–L811",
+            next2: "src/services/rwaApi.js (publishAnnouncementNow -> webFetch)",
+            next2Lines: "L546–L549",
+            method: "POST",
+            endpoint: "/api/Community/announcements/{id}/publish",
+            backendType: "WEB",
+            backend: "Controllers/PortalController.cs",
+            backendLines: "L100"
+          },
+          {
+            action: "Delete Announcement",
+            start: "src/pages/Announcements.jsx (Delete click)",
+            startLines: "L1358, L1473",
+            next1: "src/context/RwaContext.jsx (deleteAnnouncement)",
+            next1Lines: "L813–L823",
+            next2: "src/services/rwaApi.js (deleteAnnouncement -> webFetch)",
+            next2Lines: "L551–L554",
+            method: "DELETE",
+            endpoint: "/api/Community/announcements/{id}",
+            backendType: "WEB",
+            backend: "Controllers/PortalController.cs",
+            backendLines: "L116"
+          }
+        ]
+      },
+      {
+        id: "residence_approvals_finance",
+        title: "7. Residence, Approvals, Agencies & Finance",
+        subtitle: "Blocks hydration, resident registration, event approvals, agencies & maintenance dues",
+        rows: [
+          {
+            action: "Hydrate Missing Tower Blocks (Directory & Add Resident)",
+            start: "ResidentDirectory.jsx (L123–L135) & ResidentRegistration.jsx (L64–L76)",
+            startLines: "L123–L135 / L64–L76",
+            next1: "src/utils/propertyHierarchy.js (fetchPropertyBlocksMap)",
+            next1Lines: "L45–L63",
+            next2: "src/services/rwaApi.js (getPropertyBlocks)",
+            next2Lines: "L463–L467",
+            method: "GET",
+            endpoint: "/api/Property/{id}/blocks",
+            backendType: "WEB",
+            backend: "Controllers/PropertyController.cs",
+            backendLines: "L112"
+          },
+          {
+            action: "Register Resident",
+            start: "src/pages/ResidentRegistration.jsx (handleSubmit)",
+            startLines: "L211–L239 (call L224)",
+            next1: "src/context/RwaContext.jsx (addRegistrationRequest)",
+            next1Lines: "L825–L844",
+            next2: "src/services/rwaApi.js (createRegistrationRequest)",
+            next2Lines: "L599–L605",
+            method: "POST",
+            endpoint: "/api/Property/{id}/registrations",
+            backendType: "WEB",
+            backend: "Controllers/PortalController.cs",
+            backendLines: "L376"
+          },
+          {
+            action: "Approve or Reject Community Event Booking",
+            start: "src/pages/RegistrationApprovals.jsx (Approve / Reject)",
+            startLines: "L72–L96",
+            next1: "src/context/RwaContext.jsx (updateBooking)",
+            next1Lines: "L916–L928",
+            next2: "src/services/rwaApi.js (updateBooking -> webFetch)",
+            next2Lines: "L521–L524",
+            method: "PATCH",
+            endpoint: "/api/Community/bookings/{id}",
+            backendType: "WEB",
+            backend: "Controllers/PortalController.cs",
+            backendLines: "L53"
+          },
+          {
+            action: "Record Maintenance Due Payment",
+            start: "src/pages/MaintenanceDues.jsx (Payment Modal)",
+            startLines: "L56–L66 (call L60)",
+            next1: "src/context/RwaContext.jsx (recordMaintenancePayment)",
+            next1Lines: "L934–L947",
+            next2: "src/services/rwaApi.js (payMaintenanceDue -> webFetch)",
+            next2Lines: "L585–L588",
+            method: "PATCH",
+            endpoint: "/api/Property/dues/{dueId}/pay",
+            backendType: "WEB",
+            backend: "Controllers/PortalController.cs",
+            backendLines: "L360"
+          },
+          {
+            action: "Agencies List & Detail Inspection",
+            start: "src/pages/AgencyManagement.jsx",
+            startLines: "L1–L1053",
+            next1: "src/context/RwaContext.jsx (loadLiveData)",
+            next1Lines: "L204, L416–L430",
+            next2: "src/services/rwaApi.js (getAgencies / getAgencyById)",
+            next2Lines: "L469–L479",
+            method: "GET",
+            endpoint: "/api/Agency & /api/Agency/{id}",
+            backendType: "WEB",
+            backend: "Controllers/AgencyController.cs",
+            backendLines: "L19, L48"
+          }
+        ]
+      }
+    ];
+
+    const filters = [
+      { id: "all", label: "All Modules" },
+      { id: "bootstrap", label: "Config & Transport" },
+      { id: "auth", label: "Auth" },
+      { id: "hydration", label: "Initial Load (12s Poll)" },
+      { id: "services", label: "Services / Complaints" },
+      { id: "users", label: "Users / Hierarchy" },
+      { id: "announcements", label: "Announcements" },
+      { id: "residence_approvals_finance", label: "Residence / Approvals / Finance" },
+      { id: "WEB", label: ".NET SQL Web API Only" },
+      { id: "REST", label: "Node REST API Only" }
+    ];
+
+    let activeFilter = "all";
+    let searchQuery = "";
+
+    function renderStats() {
+      const totalCalls = FLOW_SECTIONS.reduce((sum, s) => sum + s.rows.length, 0);
+      const webCount = FLOW_SECTIONS.flatMap(s => s.rows).filter(r => r.backendType === "WEB").length;
+      const restCount = FLOW_SECTIONS.flatMap(s => s.rows).filter(r => r.backendType === "REST").length;
+      document.getElementById("statsBar").innerHTML = `
+        <div class="stat-pill"><span>${FLOW_SECTIONS.length}</span>Modules</div>
+        <div class="stat-pill"><span>${totalCalls}</span>Mapped Flows</div>
+        <div class="stat-pill"><span>${webCount}</span>.NET Web API</div>
+        <div class="stat-pill"><span>${restCount}</span>Node REST API</div>
+      `;
+    }
+
+    function renderFilters() {
+      const el = document.getElementById("filterPills");
+      el.innerHTML = filters.map(f => `
+        <button class="pill ${activeFilter === f.id ? "active" : ""}" data-filter="${f.id}">${f.label}</button>
+      `).join("");
+      el.querySelectorAll("button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeFilter = btn.dataset.filter;
+          renderFilters();
+          renderSections();
+        });
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function renderSections() {
+      const q = searchQuery.trim().toLowerCase();
+      const container = document.getElementById("sectionsContainer");
+      const html = FLOW_SECTIONS.map(sec => {
+        if (activeFilter !== "all" && activeFilter !== "WEB" && activeFilter !== "REST" && sec.id !== activeFilter) {
+          return "";
+        }
+        const filteredRows = sec.rows.filter(r => {
+          if (activeFilter === "WEB" && r.backendType !== "WEB") return false;
+          if (activeFilter === "REST" && r.backendType !== "REST") return false;
+          if (!q) return true;
+          const hay = Object.values(r).join(" ").toLowerCase();
+          return hay.includes(q) || sec.title.toLowerCase().includes(q);
+        });
+        if (filteredRows.length === 0) return "";
+
+        return `
+          <div class="section-card">
+            <div class="section-header" onclick="this.nextElementSibling.classList.toggle('hidden')">
+              <div>
+                <h2>${escapeHtml(sec.title)}</h2>
+                <div class="section-meta">${escapeHtml(sec.subtitle)}</div>
+              </div>
+              <span class="section-meta">${filteredRows.length} flow(s) ▾</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:15%">Action / Flow</th>
+                    <th style="width:20%">1. Starting File</th>
+                    <th style="width:20%">2. Next File (Context/Util)</th>
+                    <th style="width:18%">3. Next File (rwaApi.js)</th>
+                    <th style="width:14%">HTTP &amp; Endpoint</th>
+                    <th style="width:13%">4. Backend Controller / Route</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${filteredRows.map(r => `
+                    <tr>
+                      <td><strong>${escapeHtml(r.action)}</strong></td>
+                      <td><span class="file-ref">${escapeHtml(r.start)}</span><span class="line-badge">${escapeHtml(r.startLines)}</span></td>
+                      <td><span class="file-ref">${escapeHtml(r.next1)}</span><span class="line-badge">${escapeHtml(r.next1Lines)}</span></td>
+                      <td><span class="file-ref">${escapeHtml(r.next2)}</span><span class="line-badge">${escapeHtml(r.next2Lines)}</span></td>
+                      <td>
+                        <span class="method ${r.method}">${r.method}</span>
+                        <div class="file-ref" style="margin-top:4px">${escapeHtml(r.endpoint)}</div>
+                        <span class="backend-tag ${r.backendType === "REST" ? "tag-rest" : "tag-web"}">
+                          ${r.backendType === "REST" ? "Node REST API" : ".NET SQL Web API"}
+                        </span>
+                      </td>
+                      <td><span class="file-ref">${escapeHtml(r.backend)}</span><span class="line-badge">${escapeHtml(r.backendLines)}</span></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      container.innerHTML = html || `<div class="section-card" style="padding:28px;text-align:center;color:var(--muted)">No API flows match "${escapeHtml(searchQuery)}".</div>`;
+    }
+
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      searchQuery = e.target.value;
+      renderSections();
+    });
+
+    renderStats();
+    renderFilters();
+    renderSections();
+  </script>
+</body>
+</html>
